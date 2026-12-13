@@ -611,6 +611,119 @@ func TestStartupTicketFlagOpensTicket(t *testing.T) {
 	}
 }
 
+var flagBoards = []model.Named{
+	{ID: 1, Name: "Help Desk"},
+	{ID: 2, Name: "Internal Support"},
+	{ID: 3, Name: "Projects"},
+	{ID: 4, Name: "Project Intake"},
+}
+
+func newBoardFlagHarness(t *testing.T, board string) *harness {
+	t.Helper()
+	h := &harness{t: t, svc: &fakeService{
+		tickets: sampleTickets, boards: flagBoards,
+		statuses: []model.BoardStatus{{ID: 11, Name: "New"}},
+	}, filters: &fakeFilters{}, prefs: &fakePrefs{}}
+	h.m = New(Deps{
+		Ctx:        context.Background(),
+		Config:     testCfg,
+		PrivateKey: "priv",
+		OpenBoard:  board,
+		Prefs:      state.Prefs{BoardStatuses: map[int][]int{1: {}, 2: {}, 3: {}, 4: {}}},
+		Connect: func(context.Context, config.Config, string) (Service, error) {
+			return h.svc, nil
+		},
+		SaveCredentials: func(config.Config, string) error { return nil },
+		Filters:         h.filters,
+		PrefsStore:      h.prefs,
+		OpenURL:         func(string) error { return nil },
+	})
+	h.send(tea.WindowSizeMsg{Width: 120, Height: 30})
+	h.exec(h.m.Init())
+	return h
+}
+
+func TestStartupBoardFlag(t *testing.T) {
+	t.Run("exact name, any case", func(t *testing.T) {
+		h := newBoardFlagHarness(t, "help desk")
+		if got := h.svc.lastCall(); got != "board:1" || h.m.screen != scrList {
+			t.Fatalf("last call = %q, screen = %v", got, h.m.screen)
+		}
+		h.requireView("Board: Help Desk")
+	})
+	t.Run("single fuzzy match opens", func(t *testing.T) {
+		h := newBoardFlagHarness(t, "internal")
+		if got := h.svc.lastCall(); got != "board:2" {
+			t.Fatalf("last call = %q, want board:2", got)
+		}
+		h.requireView("Board: Internal Support")
+	})
+	t.Run("subsequence match opens", func(t *testing.T) {
+		h := newBoardFlagHarness(t, "hdsk")
+		if got := h.svc.lastCall(); got != "board:1" {
+			t.Fatalf("last call = %q, want board:1", got)
+		}
+	})
+	t.Run("several matches are listed", func(t *testing.T) {
+		h := newBoardFlagHarness(t, "proj")
+		if h.m.screen != scrPicker {
+			t.Fatalf("screen = %v, want picker", h.m.screen)
+		}
+		h.requireView(`Boards matching "proj"`, "Project Intake", "Projects")
+		if strings.Contains(h.view(), "Help Desk") {
+			t.Errorf("non-matching board listed:\n%s", h.view())
+		}
+		h.key("j")
+		h.key("enter")
+		if got := h.svc.lastCall(); got != "board:3" {
+			t.Errorf("picked second match: last call = %q, want board:3 (Projects)", got)
+		}
+	})
+	t.Run("no match lists every board", func(t *testing.T) {
+		h := newBoardFlagHarness(t, "zzz")
+		if h.m.screen != scrPicker {
+			t.Fatalf("screen = %v, want picker", h.m.screen)
+		}
+		h.requireView(`No board matches "zzz"`, "Help Desk", "Internal Support", "Projects", "Project Intake")
+		h.key("esc")
+		if h.m.screen != scrList {
+			t.Errorf("esc: screen = %v, want list", h.m.screen)
+		}
+		h.requireView("My tickets")
+	})
+}
+
+func TestMatchBoards(t *testing.T) {
+	names := func(bs []model.Named) []string {
+		out := make([]string, len(bs))
+		for i, b := range bs {
+			out[i] = b.Name
+		}
+		return out
+	}
+	tests := []struct {
+		query string
+		want  []string
+	}{
+		{"Help Desk", []string{"Help Desk"}},
+		{"  HELP   desk ", []string{"Help Desk"}},
+		{"project", []string{"Project Intake", "Projects"}}, // prefixes, by name
+		{"support", []string{"Internal Support"}},
+		{"intake", []string{"Project Intake"}},
+		{"pjts", []string{"Projects"}},
+		{"s", []string{"Help Desk", "Internal Support", "Projects"}}, // "Project Intake" has no s
+		{"ta", []string{"Project Intake", "Internal Support"}},       // contains before subsequence
+		{"", nil},
+		{"xyz", nil},
+	}
+	for _, tt := range tests {
+		got := names(matchBoards(tt.query, flagBoards))
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("matchBoards(%q) = %v, want %v", tt.query, got, tt.want)
+		}
+	}
+}
+
 func TestParseTicketNumber(t *testing.T) {
 	for in, want := range map[string]int{"1234": 1234, "#1234": 1234, " 42 ": 42} {
 		if got, ok := parseTicketNumber(in); !ok || got != want {

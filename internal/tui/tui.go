@@ -67,6 +67,9 @@ type Deps struct {
 	PrefsStore PrefsStore
 	// OpenTicket, when non-zero, is opened once connected (psatui -t N).
 	OpenTicket int
+	// OpenBoard, when set, is the board name to open once connected
+	// (psatui -b NAME); it is matched fuzzily.
+	OpenBoard string
 }
 
 type screen int
@@ -266,10 +269,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.layout()
 		cmds := []tea.Cmd{m.loadFilters(), m.loadList()}
+		// Startup targets open once; the list loads behind them, so esc
+		// returns to My tickets.
 		if id := m.d.OpenTicket; id > 0 {
-			// The list loads behind it, so esc returns to My tickets.
 			m.d.OpenTicket = 0
 			cmds = append(cmds, m.openDetail(id))
+		} else if name := m.d.OpenBoard; name != "" {
+			m.d.OpenBoard = ""
+			cmds = append(cmds, m.loadBoardPicker(`Boards matching "`+name+`"`, name))
 		}
 		return m, tea.Batch(cmds...)
 
@@ -300,6 +307,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case boardsMsg:
+		if msg.query != "" && m.screen == scrPicker && m.picker.kind == pickBoard {
+			return m, m.resolveBoard(msg)
+		}
 		m.picker.receiveBoards(msg)
 		return m, nil
 
