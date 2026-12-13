@@ -261,7 +261,11 @@ func (m *Model) refreshFilterItems() {
 	names := make([]string, len(m.filters))
 	views := make([]state.View, len(m.filters))
 	for i, f := range m.filters {
-		names[i] = f.Name + "  (" + f.View.Title() + ")"
+		star := "  "
+		if f.Starred {
+			star = "★ "
+		}
+		names[i] = star + f.Name + "  (" + f.View.Title() + ")"
 		views[i] = f.View
 	}
 	m.picker.setItems(names, views)
@@ -305,6 +309,22 @@ func (m *Model) updatePicker(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			return m, m.openEditor(f.View, f.Name)
+		case m.picker.kind == pickFilter && key.Matches(k, m.keys.StarFilter):
+			i := m.picker.table.Cursor()
+			if i < 0 || i >= len(m.filters) {
+				return m, nil
+			}
+			name, starred := m.filters[i].Name, !m.filters[i].Starred
+			m.filters = state.ToggleStar(m.filters, name)
+			m.refreshFilterItems()
+			// Keep the cursor on the filter that moved.
+			m.picker.table.SetCursor(slices.IndexFunc(m.filters, func(f state.Filter) bool { return f.Name == name }))
+			if starred {
+				m.setFlash("Starred "+name, false)
+			} else {
+				m.setFlash("Unstarred "+name, false)
+			}
+			return m, m.saveFilters()
 		case m.picker.kind == pickFilter && key.Matches(k, m.keys.DeleteFilter):
 			i := m.picker.table.Cursor()
 			if i < 0 || i >= len(m.filters) {
