@@ -36,27 +36,44 @@ func TestCacheClear(t *testing.T) {
 	}
 }
 
-func TestTicketFlag(t *testing.T) {
-	ok := map[string][]string{
-		"-t N":        {"-t", "642539"},
-		"--ticket N":  {"--ticket", "642539"},
-		"-t=N":        {"-t=642539"},
-		"--ticket=#N": {"--ticket=#642539"},
+func TestParseStartFlags(t *testing.T) {
+	ok := map[string]struct {
+		args []string
+		want startFlags
+	}{
+		"-t N":         {[]string{"-t", "642539"}, startFlags{ticket: 642539}},
+		"--ticket N":   {[]string{"--ticket", "642539"}, startFlags{ticket: 642539}},
+		"-t=N":         {[]string{"-t=642539"}, startFlags{ticket: 642539}},
+		"--ticket=#N":  {[]string{"--ticket=#642539"}, startFlags{ticket: 642539}},
+		"-b NAME":      {[]string{"-b", "Help Desk"}, startFlags{board: "Help Desk"}},
+		"--board=NAME": {[]string{"--board=Internal Support"}, startFlags{board: "Internal Support"}},
 	}
-	for name, args := range ok {
-		id, isFlag, err := ticketFlag(args)
-		if !isFlag || err != nil || id != 642539 {
-			t.Errorf("%s: got %d, %v, %v", name, id, isFlag, err)
+	for name, tt := range ok {
+		got, isFlag, err := parseStartFlags(tt.args)
+		if !isFlag || err != nil || got != tt.want {
+			t.Errorf("%s: got %+v, %v, %v", name, got, isFlag, err)
 		}
 	}
-	for _, args := range [][]string{{"-t"}, {"--ticket", "abc"}, {"-t", "0"}, {"-t=-4"}, {"--ticket="}} {
-		if _, isFlag, err := ticketFlag(args); !isFlag || err == nil {
+	bad := [][]string{
+		{"-t"},
+		{"--ticket", "abc"},
+		{"-t", "0"},
+		{"-t=-4"},
+		{"--ticket="},
+		{"-b"},
+		{"--board", "  "},
+		{"--board="},
+		{"-t", "5", "-b", "Help Desk"},
+		{"-b", "Help Desk", "extra"},
+	}
+	for _, args := range bad {
+		if _, isFlag, err := parseStartFlags(args); !isFlag || err == nil {
 			t.Errorf("%v: isFlag = %v, err = %v; want flag error", args, isFlag, err)
 		}
 	}
-	for _, args := range [][]string{nil, {"cache", "clear"}, {"version"}, {"-tx"}} {
-		if _, isFlag, _ := ticketFlag(args); isFlag {
-			t.Errorf("%v treated as a ticket flag", args)
+	for _, args := range [][]string{nil, {"cache", "clear"}, {"version"}, {"-tx"}, {"--help"}} {
+		if _, isFlag, _ := parseStartFlags(args); isFlag {
+			t.Errorf("%v treated as start flags", args)
 		}
 	}
 }

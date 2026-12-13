@@ -43,6 +43,8 @@ type pickerModel struct {
 type boardsMsg struct {
 	boards []model.Named
 	err    error
+	// query is set when the boards were loaded to resolve psatui --board.
+	query string
 }
 
 type statusesMsg struct {
@@ -211,13 +213,43 @@ func (m *Model) openStatusPicker(board state.View, auto bool) tea.Cmd {
 }
 
 func (m *Model) openBoardPicker() tea.Cmd {
-	m.newPicker(pickBoard, "Boards")
+	return m.loadBoardPicker("Boards", "")
+}
+
+// loadBoardPicker shows the board picker and loads boards. A non-empty query
+// resolves a board name (psatui --board) when they arrive.
+func (m *Model) loadBoardPicker(title, query string) tea.Cmd {
+	m.newPicker(pickBoard, title)
 	m.picker.loading = true
 	svc := m.svc
 	return m.request(func(ctx context.Context) tea.Msg {
 		bs, err := svc.Boards(ctx)
-		return boardsMsg{boards: bs, err: err}
+		return boardsMsg{boards: bs, err: err, query: query}
 	})
+}
+
+// resolveBoard opens the board named msg.query: an exact or single fuzzy match
+// opens directly, several matches are offered in the picker, and no match
+// shows every board.
+func (m *Model) resolveBoard(msg boardsMsg) tea.Cmd {
+	if msg.err != nil {
+		m.picker.receiveBoards(msg)
+		return nil
+	}
+	matches := matchBoards(msg.query, msg.boards)
+	switch len(matches) {
+	case 1:
+		b := matches[0]
+		return m.openBoard(state.View{Kind: state.ViewBoard, BoardID: b.ID, BoardName: b.Name})
+	case 0:
+		m.setFlash(`No board matches "`+msg.query+`"`, true)
+		m.picker.title = "Boards"
+		m.picker.receiveBoards(boardsMsg{boards: msg.boards})
+	default:
+		m.picker.receiveBoards(boardsMsg{boards: matches})
+	}
+	m.layout()
+	return nil
 }
 
 func (m *Model) openFilterPicker() {
