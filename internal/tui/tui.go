@@ -406,7 +406,8 @@ func (m *Model) layout() {
 	}
 }
 
-// bodyHeight is the window minus header (2 lines) and footer.
+// bodyHeight is the window minus header (2 lines) and footer (rule, flash,
+// help).
 func (m *Model) bodyHeight() int {
 	return m.height - 2 - lipgloss.Height(m.footer())
 }
@@ -432,6 +433,8 @@ func (m *Model) currentHelp() keys.Help {
 
 func (m *Model) footer() string {
 	var b strings.Builder
+	b.WriteString(m.styles.Muted.Render(strings.Repeat("─", max(m.width, 0))))
+	b.WriteString("\n")
 	if m.flash != "" {
 		style := m.styles.Success
 		if m.flashErr {
