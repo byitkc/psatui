@@ -27,6 +27,8 @@ type KeyMap struct {
 	EditStatuses key.Binding
 	ToggleClosed key.Binding
 	OpenTicket   key.Binding
+	NewFilter    key.Binding
+	EditFilter   key.Binding
 	Up           key.Binding
 	Down         key.Binding
 }
@@ -55,6 +57,8 @@ func Default() KeyMap {
 		EditStatuses: key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "board statuses")),
 		ToggleClosed: key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "open/closed")),
 		OpenTicket:   key.NewBinding(key.WithKeys("#"), key.WithHelp("#", "open ticket #")),
+		NewFilter:    key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "filter editor")),
+		EditFilter:   key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit filter")),
 		Up:           key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
 		Down:         key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
 	}
@@ -85,7 +89,7 @@ func (k KeyMap) ListHelp(boardView bool) Help {
 		Full: [][]key.Binding{
 			{k.Up, k.Down, k.Select, k.OpenTicket, k.Refresh},
 			{k.Mine, k.Boards, k.EditStatuses, k.ToggleClosed, k.Search},
-			{k.Filters, k.SaveFilter},
+			{k.NewFilter, k.Filters, k.SaveFilter},
 			{k.Open, k.Copy, k.ClearCache},
 			{k.Help, k.Quit},
 		},
@@ -109,7 +113,7 @@ func (k KeyMap) DetailHelp() Help {
 func (k KeyMap) PickerHelp(deletable bool) Help {
 	short := []key.Binding{k.Select, k.Back}
 	if deletable {
-		short = append(short, k.DeleteFilter)
+		short = append(short, k.EditFilter, k.DeleteFilter)
 	}
 	return Help{Short: short, Full: [][]key.Binding{short}}
 }

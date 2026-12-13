@@ -66,13 +66,50 @@ func MyTicketsCondition(memberIdentifier string) Condition {
 func BoardTicketsCondition(boardID int, statusIDs []int, closed bool) Condition {
 	var status Condition
 	if !closed && len(statusIDs) > 0 {
-		ids := make([]any, len(statusIDs))
-		for i, id := range statusIDs {
-			ids[i] = id
-		}
-		status = In("status/id", ids...)
+		status = In("status/id", intsToAny(statusIDs)...)
 	}
 	return And(Eq("closedFlag", closed), Eq("board/id", boardID), status)
+}
+
+// TicketFilter is a custom ticket filter. Zero fields do not filter.
+type TicketFilter struct {
+	BoardID int
+	// StatusIDs are open statuses of BoardID; ignored for closed tickets.
+	StatusIDs       []int
+	PriorityIDs     []int
+	OwnerIdentifier string
+	// Company matches company names containing this text.
+	Company string
+	Closed  bool
+}
+
+// Condition is the PSA condition for f.
+func (f TicketFilter) Condition() Condition {
+	cs := []Condition{Eq("closedFlag", f.Closed)}
+	if f.BoardID > 0 {
+		cs = append(cs, Eq("board/id", f.BoardID))
+		if !f.Closed && len(f.StatusIDs) > 0 {
+			cs = append(cs, In("status/id", intsToAny(f.StatusIDs)...))
+		}
+	}
+	if len(f.PriorityIDs) > 0 {
+		cs = append(cs, In("priority/id", intsToAny(f.PriorityIDs)...))
+	}
+	if f.OwnerIdentifier != "" {
+		cs = append(cs, Eq("owner/identifier", f.OwnerIdentifier))
+	}
+	if c := strings.TrimSpace(f.Company); c != "" {
+		cs = append(cs, Contains("company/name", c))
+	}
+	return And(cs...)
+}
+
+func intsToAny(ids []int) []any {
+	out := make([]any, len(ids))
+	for i, id := range ids {
+		out[i] = id
+	}
+	return out
 }
 
 // SearchCondition matches a ticket number (all digits, optional leading "#")

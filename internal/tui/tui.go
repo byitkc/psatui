@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/byitkc/psatui/internal/config"
+	"github.com/byitkc/psatui/internal/psa"
 	"github.com/byitkc/psatui/internal/psa/model"
 	"github.com/byitkc/psatui/internal/state"
 	"github.com/byitkc/psatui/internal/tui/keys"
@@ -29,6 +30,9 @@ type Service interface {
 	BoardTickets(ctx context.Context, boardID int, statusIDs []int, closed bool) ([]model.Ticket, error)
 	OpenBoardStatuses(ctx context.Context, boardID int) ([]model.BoardStatus, error)
 	SearchTickets(ctx context.Context, query string) ([]model.Ticket, error)
+	CustomTickets(ctx context.Context, f psa.TicketFilter) ([]model.Ticket, error)
+	Priorities(ctx context.Context) ([]model.Priority, error)
+	Members(ctx context.Context) ([]model.Member, error)
 	Ticket(ctx context.Context, id int) (model.Ticket, error)
 	TicketNotes(ctx context.Context, id int) ([]model.Note, error)
 	Boards(ctx context.Context) ([]model.Named, error)
@@ -81,6 +85,7 @@ const (
 	scrDetail
 	scrPicker
 	scrPrompt
+	scrEditor
 )
 
 // Model is the root Bubble Tea model.
@@ -103,6 +108,7 @@ type Model struct {
 	detail  detailModel
 	picker  pickerModel
 	prompt  promptModel
+	editor  editorModel
 	filters []state.Filter
 	// prefs mirrors the saved preferences; savePrefs writes it.
 	prefs state.Prefs
@@ -313,6 +319,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.picker.receiveBoards(msg)
 		return m, nil
 
+	case editorDataMsg:
+		return m, m.receiveEditorData(msg)
+
+	case editorStatusesMsg:
+		return m, m.receiveEditorStatuses(msg)
+
 	case statusesMsg:
 		saved, remembered := m.prefs.BoardStatuses[msg.boardID]
 		if m.picker.receiveStatuses(msg, saved, remembered, m.list.view) {
@@ -326,7 +338,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key.Matches(msg, m.keys.ForceQuit) {
 			return m, tea.Quit
 		}
-		if m.screen != scrSetup && m.screen != scrPrompt {
+		if m.screen != scrSetup && m.screen != scrPrompt && m.screen != scrEditor {
 			m.flash = ""
 			if key.Matches(msg, m.keys.Help) {
 				m.showHelp = !m.showHelp
@@ -347,6 +359,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updatePicker(msg)
 	case scrPrompt:
 		return m.updatePrompt(msg)
+	case scrEditor:
+		return m.updateEditor(msg)
 	}
 	return m, nil
 }
@@ -407,6 +421,8 @@ func (m *Model) header() string {
 	switch m.screen {
 	case scrSetup, scrConnecting:
 		sub = "setup"
+	case scrEditor:
+		sub = "filter editor"
 	case scrDetail:
 		sub = "Ticket #" + itoa(m.detail.id)
 	default:
@@ -437,10 +453,12 @@ func (m *Model) View() tea.View {
 		body = m.picker.view(m.styles)
 	case scrPrompt:
 		body = m.prompt.view(m.styles)
+	case scrEditor:
+		body = m.editor.view(m.styles)
 	}
 
 	var content string
-	if m.screen == scrSetup {
+	if m.screen == scrSetup || m.screen == scrEditor {
 		// huh renders its own help.
 		content = m.header() + "\n\n" + body
 	} else {

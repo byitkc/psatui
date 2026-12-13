@@ -107,6 +107,29 @@ func TestUpsertAndRemove(t *testing.T) {
 	}
 }
 
+func TestReplace(t *testing.T) {
+	names := func(fs []Filter) string {
+		var s []string
+		for _, f := range fs {
+			s = append(s, f.Name)
+		}
+		return strings.Join(s, ",")
+	}
+	fs := []Filter{{Name: "a"}, {Name: "b"}, {Name: "c"}}
+	if got := names(Replace(fs, "b", Filter{Name: "x"})); got != "a,x,c" {
+		t.Errorf("rename keeps position: %s", got)
+	}
+	if got := names(Replace(fs, "b", Filter{Name: "b", View: View{Query: "q"}})); got != "a,b,c" {
+		t.Errorf("same name: %s", got)
+	}
+	if got := names(Replace(fs, "a", Filter{Name: "c"})); got != "c,b" {
+		t.Errorf("rename onto existing name drops the other: %s", got)
+	}
+	if got := names(Replace(fs, "gone", Filter{Name: "d"})); got != "a,b,c,d" {
+		t.Errorf("missing old appends: %s", got)
+	}
+}
+
 func TestViewTitle(t *testing.T) {
 	tests := map[string]View{
 		"My tickets":                       {Kind: ViewMine},
@@ -118,6 +141,13 @@ func TestViewTitle(t *testing.T) {
 		},
 		"Board: Help Desk · Closed": {Kind: ViewBoard, BoardName: "Help Desk", Closed: true, StatusNames: []string{"New"}},
 		"Search: printer":           {Kind: ViewSearch, Query: "printer"},
+		"Filter: All boards · Open": {Kind: ViewCustom},
+		`Filter: Help Desk · New · P1, P2 · Owner: Jane Doe · Company: "acme" · Open`: {
+			Kind:    ViewCustom,
+			BoardID: 1, BoardName: "Help Desk", StatusNames: []string{"New"}, PriorityNames: []string{"P1", "P2"},
+			OwnerIdentifier: "jdoe", OwnerName: "Jane Doe", Company: "acme",
+		},
+		"Filter: All boards · Owner: bsmith · Closed": {Kind: ViewCustom, OwnerIdentifier: "bsmith", Closed: true},
 	}
 	for want, v := range tests {
 		if got := v.Title(); got != want {

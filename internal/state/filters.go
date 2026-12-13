@@ -21,6 +21,8 @@ const (
 	ViewMine   ViewKind = "mine"
 	ViewBoard  ViewKind = "board"
 	ViewSearch ViewKind = "search"
+	// ViewCustom is a filter built in the filter editor.
+	ViewCustom ViewKind = "custom"
 )
 
 // View describes which tickets a list shows.
@@ -35,6 +37,51 @@ type View struct {
 	// Closed shows a board's closed tickets instead of its open ones.
 	Closed bool   `json:"closed,omitempty"`
 	Query  string `json:"query,omitempty"`
+
+	// Custom filter fields (ViewCustom). BoardID 0 means any board.
+	PriorityIDs     []int    `json:"priority_ids,omitempty"`
+	PriorityNames   []string `json:"priority_names,omitempty"`
+	OwnerIdentifier string   `json:"owner_identifier,omitempty"`
+	OwnerName       string   `json:"owner_name,omitempty"`
+	Company         string   `json:"company,omitempty"`
+}
+
+// summarizeNames joins names, or counts them when the list is too long.
+func summarizeNames(names []string, noun string) string {
+	s := strings.Join(names, ", ")
+	if len(s) > maxStatusTitle {
+		return strconv.Itoa(len(names)) + " " + noun
+	}
+	return s
+}
+
+func (v View) customTitle() string {
+	parts := []string{"All boards"}
+	if v.BoardID > 0 {
+		parts[0] = v.BoardName
+	}
+	if !v.Closed && len(v.StatusNames) > 0 {
+		parts = append(parts, summarizeNames(v.StatusNames, "statuses"))
+	}
+	if len(v.PriorityNames) > 0 {
+		parts = append(parts, summarizeNames(v.PriorityNames, "priorities"))
+	}
+	if v.OwnerIdentifier != "" {
+		owner := v.OwnerName
+		if owner == "" {
+			owner = v.OwnerIdentifier
+		}
+		parts = append(parts, "Owner: "+owner)
+	}
+	if v.Company != "" {
+		parts = append(parts, `Company: "`+v.Company+`"`)
+	}
+	if v.Closed {
+		parts = append(parts, "Closed")
+	} else {
+		parts = append(parts, "Open")
+	}
+	return "Filter: " + strings.Join(parts, " · ")
 }
 
 // maxStatusTitle is the longest status list shown in a title before it is
@@ -49,13 +96,12 @@ func (v View) Title() string {
 		if v.Closed {
 			return title + " · Closed"
 		}
-		if names := strings.Join(v.StatusNames, ", "); names != "" {
-			if len(names) > maxStatusTitle {
-				names = strconv.Itoa(len(v.StatusNames)) + " statuses"
-			}
-			title += " · " + names
+		if len(v.StatusNames) > 0 {
+			title += " · " + summarizeNames(v.StatusNames, "statuses")
 		}
 		return title
+	case ViewCustom:
+		return v.customTitle()
 	case ViewSearch:
 		return "Search: " + v.Query
 	default:
@@ -116,6 +162,28 @@ func Upsert(fs []Filter, f Filter) []Filter {
 		}
 	}
 	return append(out, f)
+}
+
+// Replace returns fs with the filter named old replaced by f in the same
+// position, so renaming a filter keeps its place in the list. Any other
+// filter already named f.Name is dropped. f is appended if old is missing.
+func Replace(fs []Filter, old string, f Filter) []Filter {
+	out := make([]Filter, 0, len(fs)+1)
+	placed := false
+	for _, existing := range fs {
+		switch {
+		case existing.Name == old && !placed:
+			out = append(out, f)
+			placed = true
+		case existing.Name == f.Name || existing.Name == old:
+		default:
+			out = append(out, existing)
+		}
+	}
+	if !placed {
+		out = append(out, f)
+	}
+	return out
 }
 
 // Remove returns fs without the filter named name.

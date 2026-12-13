@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/byitkc/psatui/internal/config"
+	"github.com/byitkc/psatui/internal/psa"
 	"github.com/byitkc/psatui/internal/psa/model"
 	"github.com/byitkc/psatui/internal/state"
 	"github.com/byitkc/psatui/internal/tui/theme"
@@ -66,6 +67,22 @@ func (f *fakeService) BoardTickets(_ context.Context, id int, statusIDs []int, c
 func (f *fakeService) OpenBoardStatuses(_ context.Context, id int) ([]model.BoardStatus, error) {
 	f.record("statuses:" + itoa(id))
 	return f.statuses, nil
+}
+
+func (f *fakeService) CustomTickets(_ context.Context, filter psa.TicketFilter) ([]model.Ticket, error) {
+	f.record("custom:" + filter.Condition().String())
+	return f.tickets, f.ticketsErr
+}
+
+func (f *fakeService) Priorities(context.Context) ([]model.Priority, error) {
+	return []model.Priority{{ID: 1, Name: "P1"}, {ID: 2, Name: "P2"}, {ID: 3, Name: "P3"}}, nil
+}
+
+func (f *fakeService) Members(context.Context) ([]model.Member, error) {
+	return []model.Member{
+		{ID: 1, Identifier: "jdoe", FirstName: "Jane", LastName: "Doe"},
+		{ID: 2, Identifier: "bsmith", FirstName: "Bob", LastName: "Smith"},
+	}, nil
 }
 
 func (f *fakeService) SearchTickets(_ context.Context, q string) ([]model.Ticket, error) {
@@ -237,6 +254,8 @@ func (h *harness) key(s string) {
 		k = tea.KeyPressMsg{Code: tea.KeyEnter}
 	case "esc":
 		k = tea.KeyPressMsg{Code: tea.KeyEscape}
+	case "backspace":
+		k = tea.KeyPressMsg{Code: tea.KeyBackspace}
 	default:
 		r := []rune(s)[0]
 		k = tea.KeyPressMsg{Code: r, Text: s}
@@ -721,6 +740,136 @@ func TestMatchBoards(t *testing.T) {
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("matchBoards(%q) = %v, want %v", tt.query, got, tt.want)
 		}
+	}
+}
+
+func TestFilterEditorNewFilter(t *testing.T) {
+	h := newHarness(t, false)
+	h.svc.boards = []model.Named{{ID: 1, Name: "Help Desk"}, {ID: 2, Name: "Projects"}}
+	h.svc.statuses = []model.BoardStatus{{ID: 11, Name: "New"}, {ID: 12, Name: "In Progress"}}
+
+	h.key("F")
+	if h.m.screen != scrEditor {
+		t.Fatalf("F: screen = %v, want editor", h.m.screen)
+	}
+	h.requireView("New filter", "Board", "Priority", "Owner", "Company contains", "Tickets")
+
+	h.key("j") // Any board -> Help Desk
+	h.key("enter")
+	h.send(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}) // P1
+	h.key("enter")
+	h.key("enter") // owner prefilled from My tickets: me
+	h.typeText("acme")
+	h.key("enter")
+	h.key("enter") // Open
+
+	h.requireView("Open statuses on Help Desk")
+	h.send(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}) // untick New
+	h.key("enter")
+
+	want := `custom:closedFlag = false and board/id = 1 and status/id in (12) and priority/id in (1) and owner/identifier = "jdoe" and company/name contains "acme"`
+	if got := h.svc.lastCall(); got != want {
+		t.Fatalf("last call:\n got  %s\n want %s\n%s", got, want, h.view())
+	}
+	h.requireView(`Filter: Help Desk · In Progress · P1 · Owner: Jane Doe · Company: "acme" · Open`, "Press s to save")
+
+	// Saving uses the normal s prompt.
+	h.key("s")
+	for range len(h.m.list.view.Title()) {
+		h.send(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+	h.typeText("Acme P1")
+	h.key("enter")
+	saved := h.filters.saved[len(h.filters.saved)-1]
+	if len(saved) != 1 || saved[0].Name != "Acme P1" || saved[0].Kind != state.ViewCustom || saved[0].Company != "acme" {
+		t.Errorf("saved = %+v", saved)
+	}
+}
+
+func TestFilterEditorEditSavedFilter(t *testing.T) {
+	h := newHarness(t, false)
+	h.svc.boards = []model.Named{{ID: 1, Name: "Help Desk"}}
+	h.svc.statuses = []model.BoardStatus{{ID: 11, Name: "New"}, {ID: 12, Name: "In Progress"}}
+	h.m.filters = []state.Filter{{Name: "HD", View: state.View{
+		Kind: state.ViewCustom, BoardID: 1, BoardName: "Help Desk",
+		StatusIDs: []int{12}, StatusNames: []string{"In Progress"}, PriorityIDs: []int{2}, PriorityNames: []string{"P2"},
+	}}}
+
+	h.key("f")
+	h.key("e")
+	h.requireView("Edit filter: HD", "Name")
+	h.key("enter") // name: HD (unchanged)
+	h.key("enter") // board: Help Desk (prefilled)
+	h.key("enter") // priority: P2 (prefilled)
+	h.key("enter") // owner: anyone
+	h.key("enter") // company: empty
+	h.key("j")     // Open -> Closed
+	h.key("enter")
+
+	if got := h.svc.lastCall(); got != `custom:closedFlag = true and board/id = 1 and priority/id in (2)` {
+		t.Fatalf("last call = %q (closed: no status step, statuses ignored)", got)
+	}
+	saved := h.filters.saved[len(h.filters.saved)-1]
+	if len(saved) != 1 || saved[0].Name != "HD" || !saved[0].Closed || len(saved[0].StatusIDs) != 0 {
+		t.Errorf("edited filter = %+v", saved)
+	}
+	h.requireView("Saved filter HD", "Filter: Help Desk · P2 · Closed")
+}
+
+func TestFilterEditorRename(t *testing.T) {
+	setup := func(t *testing.T) *harness {
+		h := newHarness(t, false)
+		h.svc.boards = []model.Named{{ID: 1, Name: "Help Desk"}}
+		h.m.filters = []state.Filter{
+			{Name: "HD", View: state.View{Kind: state.ViewCustom, BoardID: 1, BoardName: "Help Desk", Closed: true}},
+			{Name: "Mine", View: state.View{Kind: state.ViewMine}},
+		}
+		h.key("f")
+		h.key("e")
+		h.requireView("Edit filter: HD")
+		h.key("backspace")
+		h.key("backspace")
+		return h
+	}
+	finish := func(h *harness) {
+		for range 5 { // board, priority, owner, company, tickets
+			h.key("enter")
+		}
+	}
+
+	t.Run("renames in place", func(t *testing.T) {
+		h := setup(t)
+		h.typeText("Help Desk closed")
+		h.key("enter")
+		finish(h)
+		saved := h.filters.saved[len(h.filters.saved)-1]
+		if len(saved) != 2 || saved[0].Name != "Help Desk closed" || !saved[0].Closed || saved[1].Name != "Mine" {
+			t.Errorf("saved = %+v", saved)
+		}
+		h.requireView("Saved filter Help Desk closed (renamed from HD)")
+	})
+	t.Run("refuses an empty or duplicate name", func(t *testing.T) {
+		h := setup(t)
+		h.key("enter")
+		h.requireView("enter a name")
+		h.typeText("Mine")
+		h.key("enter")
+		h.requireView("another filter is already named Mine")
+		if len(h.filters.saved) != 0 || h.m.screen != scrEditor {
+			t.Errorf("saved %d times, screen = %v", len(h.filters.saved), h.m.screen)
+		}
+	})
+}
+
+func TestFilterEditorCancel(t *testing.T) {
+	h := newHarness(t, false)
+	h.key("F")
+	h.key("esc")
+	if h.m.screen != scrList {
+		t.Errorf("esc: screen = %v, want list", h.m.screen)
+	}
+	if got := h.svc.lastCall(); strings.HasPrefix(got, "custom:") {
+		t.Errorf("cancel applied a filter: %q", got)
 	}
 }
 
