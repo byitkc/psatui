@@ -15,6 +15,7 @@ import (
 	"github.com/byitkc/psatui/internal/config"
 	"github.com/byitkc/psatui/internal/psa/model"
 	"github.com/byitkc/psatui/internal/state"
+	"github.com/byitkc/psatui/internal/tui/theme"
 )
 
 // fakeService records calls and returns canned data.
@@ -439,6 +440,50 @@ func TestSavedNoteOrderAppliesAtStartup(t *testing.T) {
 		t.Errorf("saved newest-first preference not applied:\n%s", v)
 	}
 	h.requireView("newest first")
+}
+
+func TestTicketFieldsAligned(t *testing.T) {
+	st := theme.New(true)
+	rows := [][2]ticketField{
+		{{"Board", "Internal Support"}, {"Status", "In Progress"}},
+		{{"Priority", "Priority 4 - Low"}, {"Type", "Application / Exchange"}},
+		{{"Owner", "Brandon Young"}, {"Resources", ""}},
+	}
+
+	grid := strings.Split(strings.TrimRight(ansi.Strip(renderFields(rows, st, 120)), "\n"), "\n")
+	if len(grid) != 3 {
+		t.Fatalf("grid rows = %d:\n%s", len(grid), strings.Join(grid, "\n"))
+	}
+	// Values in each column start at the same offset on every row.
+	for _, col := range []struct{ a, b, c string }{
+		{"Internal Support", "Priority 4 - Low", "Brandon Young"},
+		{"In Progress", "Application / Exchange", "—"},
+	} {
+		x := strings.Index(grid[0], col.a)
+		if strings.Index(grid[1], col.b) != x || strings.Index(grid[2], col.c) != x {
+			t.Errorf("column not aligned at %d:\n%s", x, strings.Join(grid, "\n"))
+		}
+	}
+	if strings.Contains(grid[0], "Board:") {
+		t.Errorf("labels still use the inline colon format: %q", grid[0])
+	}
+	if strings.Index(grid[0], "Internal Support")-len("Board") < 2 {
+		t.Errorf("no spacing between label and value: %q", grid[0])
+	}
+
+	narrow := strings.Split(strings.TrimRight(ansi.Strip(renderFields(rows, st, 40)), "\n"), "\n")
+	if len(narrow) != 6 {
+		t.Fatalf("narrow layout should be one field per line, got %d:\n%s", len(narrow), strings.Join(narrow, "\n"))
+	}
+	x := strings.Index(narrow[0], "Internal Support")
+	for _, line := range narrow {
+		if w := ansi.StringWidth(line); w > 40 {
+			t.Errorf("narrow line %d wide: %q", w, line)
+		}
+		if line[x-1] != ' ' {
+			t.Errorf("narrow values not aligned at %d: %q", x, line)
+		}
+	}
 }
 
 func TestDescriptionIndex(t *testing.T) {
