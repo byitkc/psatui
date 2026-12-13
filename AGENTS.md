@@ -1,6 +1,6 @@
 # PSATUI
 
-Terminal UI for ConnectWise PSA (Manage): list, view, update, and create service tickets using the user's own member API keys. Built for the TGS IT Operations team. Go + Bubble Tea + Lip Gloss + Bubbles + Huh. See `PLAN.md` for scope and phases.
+Terminal UI for ConnectWise PSA (Manage): list, view, update, and create service tickets using the user's own member API keys. Built for the TGS IT Operations team. Go + Bubble Tea v2 + Lip Gloss v2 + Bubbles v2 + Huh v2. See `PLAN.md` for scope and phases.
 
 ## Commands
 
@@ -35,6 +35,41 @@ Terminal UI for ConnectWise PSA (Manage): list, view, update, and create service
 - Before saving, compare `_info.lastUpdated` with the loaded value and show a conflict instead of overwriting.
 - Handle 429 with backoff. Treat a 404 on the first call as a likely auth failure.
 
+## Charm v2 (Bubble Tea v2)
+
+This project uses the v2 Charm stack. Most Bubble Tea examples online, and most model training data, are v1. Do not copy v1 code.
+
+| Module | Import path |
+|---|---|
+| Bubble Tea | `tea "charm.land/bubbletea/v2"` |
+| Lip Gloss | `charm.land/lipgloss/v2` |
+| Bubbles | `charm.land/bubbles/v2/<component>` (e.g. `/key`, `/list`, `/table`, `/viewport`) |
+| Huh | `charm.land/huh/v2` |
+
+NEVER import `github.com/charmbracelet/bubbletea`, `.../lipgloss`, `.../bubbles`, or `.../huh`; those are v1.
+
+v1 habits that are wrong in v2:
+
+- `View()` returns `tea.View`, not `string`: `return tea.NewView(s)`.
+- Terminal features are View fields, not program options or commands. Set `v.AltScreen = true`, `v.MouseMode = tea.MouseModeCellMotion`, `v.WindowTitle`, `v.Cursor` in the root `View()`. `tea.WithAltScreen()`, `tea.EnterAltScreen`, `tea.SetWindowTitle` and similar no longer exist.
+- Match key presses with `case tea.KeyPressMsg:`. `tea.KeyMsg` is now an interface covering press and release.
+- Key fields: `msg.Code` (was `Type`), `msg.Text` string (was `Runes`), `msg.Mod.Contains(tea.ModAlt)` (was `Alt`). Space is `"space"`, not `" "`.
+- Paste arrives as `tea.PasteMsg` (`msg.Content`), not a key message.
+- Mouse: `tea.MouseClickMsg`, `tea.MouseWheelMsg`, etc.; coordinates via `msg.Mouse()`; buttons are `tea.MouseLeft` etc.
+- `tea.Sequence` (not `Sequentially`); `tea.RequestWindowSize` (not `WindowSize()`).
+- Bubbles: `Width`/`Height` fields are now `SetWidth()`/`Width()` methods (help, progress, table, textinput, viewport). `DefaultKeyMap` is a function: `textinput.DefaultKeyMap()`. Use `New`, not `NewModel`.
+- Lip Gloss: `lipgloss.Color(...)` is a function returning `color.Color`; `AdaptiveColor` is gone.
+
+Light/dark theming: return `tea.RequestBackgroundColor` from the root `Init`. On `tea.BackgroundColorMsg`, build styles with `theme.New(msg.IsDark())` using `lipgloss.LightDark(isDark)`, and pass `isDark` to Bubbles style constructors (e.g. `help.DefaultStyles(isDark)`). Do not use `lipgloss/v2/compat`; it does blocking I/O outside the event loop.
+
+Upstream references (read these before using an unfamiliar API):
+
+- https://github.com/charmbracelet/bubbletea/blob/main/UPGRADE_GUIDE_V2.md
+- https://github.com/charmbracelet/bubbles/blob/main/UPGRADE_GUIDE_V2.md
+- https://github.com/charmbracelet/lipgloss/blob/main/UPGRADE_GUIDE_V2.md
+- API docs: https://pkg.go.dev/charm.land/bubbletea/v2
+- Examples: https://github.com/charmbracelet/bubbletea/tree/main/examples
+
 ## Bubble Tea rules
 
 - Never block in `Update`. All I/O runs in a `tea.Cmd` that returns a typed `Msg`, cancelled through `context`.
@@ -53,4 +88,5 @@ Terminal UI for ConnectWise PSA (Manage): list, view, update, and create service
 ## Testing
 
 - `internal/psa`: table-driven tests for condition escaping, pagination, error mapping, and patch building.
-- TUI: `teatest` golden tests for each screen's main states. Update goldens only when the change is intended.
+- TUI: golden tests for each screen's main states with `github.com/charmbracelet/x/exp/teatest/v2`. Start programs with `tea.WithWindowSize(80, 24)` and a fixed `tea.WithColorProfile(...)` so output is deterministic. Update goldens only when the change is intended.
+- teatest v2 has no tagged release (pseudo-versions only). Pin the version in `go.mod` and upgrade it deliberately.
