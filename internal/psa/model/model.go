@@ -52,3 +52,100 @@ type SystemInfo struct {
 	CloudRegion    string `json:"cloudRegion"`
 	ServerTimeZone string `json:"serverTimeZone"`
 }
+
+// Ref is a reference to another record as PSA embeds it (board, status,
+// company, member, ...). Members carry Identifier; most others carry Name.
+type Ref struct {
+	ID         int    `json:"id"`
+	Name       string `json:"name"`
+	Identifier string `json:"identifier,omitempty"`
+}
+
+// Label returns Name, falling back to Identifier.
+func (r Ref) Label() string {
+	if r.Name != "" {
+		return r.Name
+	}
+	return r.Identifier
+}
+
+// Info is PSA's _info audit block.
+type Info struct {
+	DateEntered string `json:"dateEntered"`
+	EnteredBy   string `json:"enteredBy"`
+	LastUpdated string `json:"lastUpdated"`
+	UpdatedBy   string `json:"updatedBy"`
+}
+
+// Ticket is a service ticket.
+type Ticket struct {
+	ID          int    `json:"id"`
+	Summary     string `json:"summary"`
+	Board       Ref    `json:"board"`
+	Status      Ref    `json:"status"`
+	Company     Ref    `json:"company"`
+	ContactName string `json:"contactName"`
+	Priority    Ref    `json:"priority"`
+	Owner       *Ref   `json:"owner"`
+	Type        *Ref   `json:"type"`
+	SubType     *Ref   `json:"subType"`
+	Item        *Ref   `json:"item"`
+	// Resources is PSA's comma-separated list of assigned member identifiers.
+	Resources  string `json:"resources"`
+	ClosedFlag bool   `json:"closedFlag"`
+	Info       Info   `json:"_info"`
+}
+
+// Note is an entry from a ticket's allNotes: a note or a time entry.
+type Note struct {
+	ID                    int    `json:"id"`
+	NoteType              string `json:"noteType"`
+	Text                  string `json:"text"`
+	DetailDescriptionFlag bool   `json:"detailDescriptionFlag"`
+	InternalAnalysisFlag  bool   `json:"internalAnalysisFlag"`
+	ResolutionFlag        bool   `json:"resolutionFlag"`
+	TimeStart             string `json:"timeStart"`
+	TimeEnd               string `json:"timeEnd"`
+	OriginalAuthor        string `json:"originalAuthor"`
+	Member                *Ref   `json:"member"`
+	Contact               *Ref   `json:"contact"`
+	Info                  Info   `json:"_info"`
+}
+
+// Author returns who wrote the note.
+func (n Note) Author() string {
+	switch {
+	case n.Member != nil && n.Member.Label() != "":
+		return n.Member.Label()
+	case n.Contact != nil && n.Contact.Label() != "":
+		return n.Contact.Label()
+	}
+	return n.OriginalAuthor
+}
+
+// IsTimeEntry reports whether the note came from a time entry.
+func (n Note) IsTimeEntry() bool {
+	return n.TimeStart != ""
+}
+
+// Kind returns a short label for the note type.
+func (n Note) Kind() string {
+	switch {
+	case n.IsTimeEntry():
+		return "Time"
+	case n.ResolutionFlag:
+		return "Resolution"
+	case n.InternalAnalysisFlag:
+		return "Internal"
+	default:
+		return "Discussion"
+	}
+}
+
+// When returns the note's timestamp: time entry start, else date entered.
+func (n Note) When() string {
+	if n.TimeStart != "" {
+		return n.TimeStart
+	}
+	return n.Info.DateEntered
+}

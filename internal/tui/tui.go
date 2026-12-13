@@ -1,0 +1,398 @@
+// Package tui is PSATUI's Bubble Tea interface.
+package tui
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/byitkc/psatui/internal/config"
+	"github.com/byitkc/psatui/internal/psa/model"
+	"github.com/byitkc/psatui/internal/state"
+	"github.com/byitkc/psatui/internal/tui/keys"
+	"github.com/byitkc/psatui/internal/tui/theme"
+)
+
+// requestTimeout bounds every PSA call made from the UI.
+const requestTimeout = 60 * time.Second
+
+// Service is what the TUI needs from a connected PSA session (*app.Session).
+type Service interface {
+	Me() model.Member
+	MyTickets(ctx context.Context) ([]model.Ticket, error)
+	BoardTickets(ctx context.Context, boardID int) ([]model.Ticket, error)
+	SearchTickets(ctx context.Context, query string) ([]model.Ticket, error)
+	Ticket(ctx context.Context, id int) (model.Ticket, error)
+	TicketNotes(ctx context.Context, id int) ([]model.Note, error)
+	Boards(ctx context.Context) ([]model.Named, error)
+	ClearCache() error
+	TicketURL(id int) string
+}
+
+// FilterStore loads and saves saved filters (state.Filters).
+type FilterStore interface {
+	Load() ([]state.Filter, error)
+	Save([]state.Filter) error
+}
+
+// Deps are the TUI's dependencies.
+type Deps struct {
+	// Ctx is cancelled when the program exits.
+	Ctx context.Context
+	// Config prefills setup; when NeedsSetup is false it is used to connect.
+	Config     config.Config
+	PrivateKey string
+	NeedsSetup bool
+	// SetupError is shown on the setup screen (e.g. an unreadable config).
+	SetupError string
+
+	Connect         func(ctx context.Context, cfg config.Config, privateKey string) (Service, error)
+	SaveCredentials func(cfg config.Config, privateKey string) error
+	Filters         FilterStore
+	OpenURL         func(url string) error
+}
+
+type screen int
+
+const (
+	scrConnecting screen = iota
+	scrSetup
+	scrList
+	scrDetail
+	scrPicker
+	scrPrompt
+)
+
+// Model is the root Bubble Tea model.
+type Model struct {
+	d        Deps
+	width    int
+	height   int
+	styles   theme.Styles
+	keys     keys.KeyMap
+	help     help.Model
+	showHelp bool
+
+	screen   screen
+	previous screen // screen to return to from picker/prompt
+	svc      Service
+	me       model.Member
+
+	setup   *setupForm
+	list    listModel
+	detail  detailModel
+	picker  pickerModel
+	prompt  promptModel
+	filters []state.Filter
+
+	flash    string
+	flashErr bool
+}
+
+// New returns the root model. It starts on setup when d.NeedsSetup, otherwise
+// it connects with d.Config and d.PrivateKey.
+func New(d Deps) *Model {
+	m := &Model{
+		d:      d,
+		width:  80,
+		height: 24,
+		keys:   keys.Default(),
+		help:   help.New(),
+		list:   newListModel(state.View{Kind: state.ViewMine}),
+		detail: newDetailModel(),
+	}
+	m.applyTheme(true)
+	if d.NeedsSetup {
+		m.screen = scrSetup
+		m.setup = newSetupForm(d.Config, d.PrivateKey, d.SetupError, m.styles)
+	} else {
+		m.screen = scrConnecting
+	}
+	return m
+}
+
+// Init implements tea.Model.
+func (m *Model) Init() tea.Cmd {
+	cmds := []tea.Cmd{tea.RequestBackgroundColor}
+	if m.screen == scrSetup {
+		cmds = append(cmds, m.setup.form.Init())
+	} else {
+		cmds = append(cmds, m.connect(m.d.Config, m.d.PrivateKey, false))
+	}
+	return tea.Batch(cmds...)
+}
+
+// --- messages ---
+
+type connectedMsg struct {
+	svc Service
+	// fromSetup means credentials came from the setup form and still need
+	// saving.
+	fromSetup bool
+}
+
+type connectFailedMsg struct {
+	err        error
+	cfg        config.Config
+	privateKey string
+}
+
+type flashMsg struct {
+	text string
+	err  bool
+}
+
+type filtersLoadedMsg struct {
+	filters []state.Filter
+	err     error
+}
+
+// request wraps fn in a command with a per-request timeout.
+func (m *Model) request(fn func(ctx context.Context) tea.Msg) tea.Cmd {
+	parent := m.d.Ctx
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(parent, requestTimeout)
+		defer cancel()
+		return fn(ctx)
+	}
+}
+
+func (m *Model) connect(cfg config.Config, privateKey string, fromSetup bool) tea.Cmd {
+	connect, save := m.d.Connect, m.d.SaveCredentials
+	return m.request(func(ctx context.Context) tea.Msg {
+		svc, err := connect(ctx, cfg, privateKey)
+		if err != nil {
+			return connectFailedMsg{err: err, cfg: cfg, privateKey: privateKey}
+		}
+		if fromSetup {
+			if err := save(cfg, privateKey); err != nil {
+				return connectFailedMsg{err: err, cfg: cfg, privateKey: privateKey}
+			}
+		}
+		return connectedMsg{svc: svc, fromSetup: fromSetup}
+	})
+}
+
+func (m *Model) loadFilters() tea.Cmd {
+	fs := m.d.Filters
+	return func() tea.Msg {
+		filters, err := fs.Load()
+		return filtersLoadedMsg{filters: filters, err: err}
+	}
+}
+
+func (m *Model) applyTheme(isDark bool) {
+	m.styles = theme.New(isDark)
+	m.help.Styles = m.styles.Help
+	m.list.table.SetStyles(m.styles.Table)
+	m.picker.table.SetStyles(m.styles.Table)
+}
+
+func (m *Model) setFlash(text string, isErr bool) {
+	m.flash, m.flashErr = text, isErr
+}
+
+// Update implements tea.Model.
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.layout()
+		if m.setup != nil {
+			return m, m.setup.update(msg)
+		}
+		return m, nil
+
+	case tea.BackgroundColorMsg:
+		m.applyTheme(msg.IsDark())
+		if m.setup != nil {
+			m.setup.setTheme(m.styles)
+		}
+		return m, nil
+
+	case connectedMsg:
+		m.svc = msg.svc
+		m.me = msg.svc.Me()
+		m.setup = nil
+		m.screen = scrList
+		if msg.fromSetup {
+			m.setFlash("Connected and saved credentials", false)
+		}
+		m.layout()
+		return m, tea.Batch(m.loadFilters(), m.loadList())
+
+	case connectFailedMsg:
+		m.screen = scrSetup
+		m.setup = newSetupForm(msg.cfg, msg.privateKey, msg.err.Error(), m.styles)
+		m.layout()
+		return m, m.setup.form.Init()
+
+	case filtersLoadedMsg:
+		m.filters = msg.filters
+		if msg.err != nil {
+			m.setFlash("Saved filters unavailable: "+msg.err.Error(), true)
+		}
+		return m, nil
+
+	case flashMsg:
+		m.setFlash(msg.text, msg.err)
+		return m, nil
+
+	case ticketsMsg:
+		m.list.receive(msg)
+		return m, nil
+
+	case detailMsg:
+		m.detail.receive(msg)
+		m.detail.render(m.styles, m.width)
+		return m, nil
+
+	case boardsMsg:
+		m.picker.receiveBoards(msg)
+		return m, nil
+
+	case tea.KeyPressMsg:
+		if key.Matches(msg, m.keys.ForceQuit) {
+			return m, tea.Quit
+		}
+		if m.screen != scrSetup && m.screen != scrPrompt {
+			m.flash = ""
+			if key.Matches(msg, m.keys.Help) {
+				m.showHelp = !m.showHelp
+				m.layout()
+				return m, nil
+			}
+		}
+	}
+
+	switch m.screen {
+	case scrSetup:
+		return m.updateSetup(msg)
+	case scrList:
+		return m.updateList(msg)
+	case scrDetail:
+		return m.updateDetail(msg)
+	case scrPicker:
+		return m.updatePicker(msg)
+	case scrPrompt:
+		return m.updatePrompt(msg)
+	}
+	return m, nil
+}
+
+// layout sizes components to the window.
+func (m *Model) layout() {
+	bodyH := max(m.bodyHeight(), 3)
+	m.list.resize(m.width, bodyH)
+	m.picker.resize(m.width, bodyH)
+	m.prompt.input.SetWidth(max(m.width-4, 10))
+	m.detail.resize(m.width, bodyH)
+	m.detail.render(m.styles, m.width)
+	if m.setup != nil {
+		m.setup.resize(m.width)
+	}
+}
+
+// bodyHeight is the window minus header (2 lines) and footer.
+func (m *Model) bodyHeight() int {
+	return m.height - 2 - lipgloss.Height(m.footer())
+}
+
+func (m *Model) currentHelp() keys.Help {
+	switch m.screen {
+	case scrDetail:
+		return m.keys.DetailHelp()
+	case scrPicker:
+		return m.keys.PickerHelp(m.picker.kind == pickFilter)
+	case scrPrompt:
+		return m.keys.PromptHelp()
+	default:
+		return m.keys.ListHelp()
+	}
+}
+
+func (m *Model) footer() string {
+	var b strings.Builder
+	if m.flash != "" {
+		style := m.styles.Success
+		if m.flashErr {
+			style = m.styles.Error
+		}
+		b.WriteString(style.Render(truncate(m.flash, m.width)))
+		b.WriteString("\n")
+	}
+	m.help.ShowAll = m.showHelp
+	m.help.SetWidth(m.width)
+	b.WriteString(m.help.View(m.currentHelp()))
+	return b.String()
+}
+
+func (m *Model) header() string {
+	title := m.styles.Title.Render("PSATUI")
+	var sub string
+	switch m.screen {
+	case scrSetup, scrConnecting:
+		sub = "setup"
+	case scrDetail:
+		sub = "Ticket #" + itoa(m.detail.id)
+	default:
+		sub = m.list.view.Title()
+	}
+	right := ""
+	if m.me.Identifier != "" {
+		right = m.styles.Muted.Render(m.me.Name() + " (" + m.me.Identifier + ")")
+	}
+	left := title + m.styles.Subtitle.Render(" · "+sub)
+	gap := max(m.width-lipgloss.Width(left)-lipgloss.Width(right), 1)
+	return left + strings.Repeat(" ", gap) + right
+}
+
+// View implements tea.Model.
+func (m *Model) View() tea.View {
+	var body string
+	switch m.screen {
+	case scrConnecting:
+		body = m.styles.Muted.Render("Connecting to " + m.d.Config.Site + " as " + m.d.Config.CompanyID + "…")
+	case scrSetup:
+		body = m.setup.view()
+	case scrList:
+		body = m.list.render(m.styles)
+	case scrDetail:
+		body = m.detail.view(m.styles)
+	case scrPicker:
+		body = m.picker.view(m.styles)
+	case scrPrompt:
+		body = m.prompt.view(m.styles)
+	}
+
+	var content string
+	if m.screen == scrSetup {
+		// huh renders its own help.
+		content = m.header() + "\n\n" + body
+	} else {
+		bodyH := max(m.bodyHeight(), 0)
+		body = lipgloss.NewStyle().Height(bodyH).MaxHeight(bodyH).Render(body)
+		content = m.header() + "\n\n" + body + "\n" + m.footer()
+	}
+
+	v := tea.NewView(content)
+	v.AltScreen = true
+	v.WindowTitle = "PSATUI"
+	return v
+}
+
+func truncate(s string, width int) string {
+	if width <= 1 || lipgloss.Width(s) <= width {
+		return s
+	}
+	r := []rune(s)
+	for len(r) > 0 && lipgloss.Width(string(r))+1 > width {
+		r = r[:len(r)-1]
+	}
+	return string(r) + "…"
+}

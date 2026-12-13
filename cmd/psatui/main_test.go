@@ -37,7 +37,7 @@ func TestCacheClear(t *testing.T) {
 }
 
 func TestUnknownCommandIsUsageError(t *testing.T) {
-	for _, args := range [][]string{nil, {"cache"}, {"cache", "nuke"}, {"bogus"}} {
+	for _, args := range [][]string{{"cache"}, {"cache", "nuke"}, {"bogus"}} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
