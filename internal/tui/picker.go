@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/table"
@@ -17,9 +18,11 @@ type pickerKind int
 const (
 	pickBoard pickerKind = iota
 	pickFilter
+	pickStatus
 )
 
-// pickerModel is a one-column list of boards or saved filters.
+// pickerModel is a one-column list of boards, saved filters, or (multi-select)
+// a board's open statuses.
 type pickerModel struct {
 	kind    pickerKind
 	title   string
@@ -28,11 +31,22 @@ type pickerModel struct {
 	table   table.Model
 	loading bool
 	err     error
+
+	// pickStatus only: the board being opened and the selection.
+	board    state.View
+	statuses []model.BoardStatus
+	selected []bool
 }
 
 type boardsMsg struct {
 	boards []model.Named
 	err    error
+}
+
+type statusesMsg struct {
+	boardID  int
+	statuses []model.BoardStatus
+	err      error
 }
 
 func (p *pickerModel) resize(width, height int) {
@@ -69,15 +83,77 @@ func (p *pickerModel) receiveBoards(msg boardsMsg) {
 	p.setItems(names, views)
 }
 
+// receiveStatuses fills the status picker. When current is a view of the same
+// board with a status selection, that selection is restored; otherwise every
+// open status starts selected.
+func (p *pickerModel) receiveStatuses(msg statusesMsg, current state.View) {
+	if p.kind != pickStatus || msg.boardID != p.board.BoardID {
+		return
+	}
+	p.loading = false
+	p.err = msg.err
+	if msg.err != nil {
+		return
+	}
+	p.statuses = msg.statuses
+	p.selected = make([]bool, len(msg.statuses))
+	restore := current.Kind == state.ViewBoard && current.BoardID == p.board.BoardID && len(current.StatusIDs) > 0
+	for i, st := range msg.statuses {
+		p.selected[i] = !restore || slices.Contains(current.StatusIDs, st.ID)
+	}
+	p.refreshStatusRows()
+	p.table.SetCursor(0)
+}
+
+func (p *pickerModel) refreshStatusRows() {
+	rows := make([]table.Row, len(p.statuses))
+	for i, st := range p.statuses {
+		box := "[ ] "
+		if p.selected[i] {
+			box = "[x] "
+		}
+		rows[i] = table.Row{box + st.Name}
+	}
+	p.table.SetRows(rows)
+}
+
+// statusView is the board view for the current selection. Selecting every
+// open status stores no status filter, so new statuses are included later.
+func (p *pickerModel) statusView() (state.View, bool) {
+	v := p.board
+	v.StatusIDs, v.StatusNames = nil, nil
+	n := 0
+	for i, st := range p.statuses {
+		if p.selected[i] {
+			n++
+			v.StatusIDs = append(v.StatusIDs, st.ID)
+			v.StatusNames = append(v.StatusNames, st.Name)
+		}
+	}
+	if n == 0 {
+		return v, false
+	}
+	if n == len(p.statuses) {
+		v.StatusIDs, v.StatusNames = nil, nil
+	}
+	return v, true
+}
+
 func (p *pickerModel) view(st theme.Styles) string {
+	what := "boards"
+	if p.kind == pickStatus {
+		what = "statuses for " + p.board.BoardName
+	}
 	switch {
 	case p.loading:
-		return st.Muted.Render("Loading boards…")
+		return st.Muted.Render("Loading " + what + "…")
 	case p.err != nil:
-		return st.Error.Render("Could not load boards: " + p.err.Error())
+		return st.Error.Render("Could not load " + what + ": " + p.err.Error())
 	case len(p.names) == 0 && p.kind == pickFilter:
 		return st.Muted.Render("No saved filters. Press s on a ticket list to save one.")
-	case len(p.names) == 0:
+	case p.kind == pickStatus && len(p.statuses) == 0:
+		return st.Muted.Render("No open statuses on " + p.board.BoardName + ".")
+	case len(p.names) == 0 && p.kind == pickBoard:
 		return st.Muted.Render("No boards.")
 	}
 	return p.table.View()
@@ -87,9 +163,22 @@ func (m *Model) newPicker(kind pickerKind, title string) {
 	t := table.New(table.WithFocused(true), table.WithKeyMap(tableKeys()))
 	t.SetStyles(m.styles.Table)
 	m.picker = pickerModel{kind: kind, title: title, table: t}
-	m.previous = m.screen
+	if m.screen != scrPicker { // board -> status picker returns to the list
+		m.previous = m.screen
+	}
 	m.screen = scrPicker
 	m.layout()
+}
+
+func (m *Model) openStatusPicker(board state.View) tea.Cmd {
+	m.newPicker(pickStatus, "Open statuses on "+board.BoardName)
+	m.picker.board = board
+	m.picker.loading = true
+	svc := m.svc
+	return m.request(func(ctx context.Context) tea.Msg {
+		sts, err := svc.OpenBoardStatuses(ctx, board.BoardID)
+		return statusesMsg{boardID: board.BoardID, statuses: sts, err: err}
+	})
 }
 
 func (m *Model) openBoardPicker() tea.Cmd {
@@ -133,10 +222,15 @@ func (m *Model) updatePicker(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(k, m.keys.Back):
 			m.screen = m.previous
 			return m, nil
+		case m.picker.kind == pickStatus:
+			return m.updateStatusPicker(k)
 		case key.Matches(k, m.keys.Select):
 			i := m.picker.table.Cursor()
 			if i < 0 || i >= len(m.picker.views) {
 				return m, nil
+			}
+			if m.picker.kind == pickBoard {
+				return m, m.openStatusPicker(m.picker.views[i])
 			}
 			return m, m.showView(m.picker.views[i])
 		case m.picker.kind == pickFilter && key.Matches(k, m.keys.DeleteFilter):
@@ -153,5 +247,36 @@ func (m *Model) updatePicker(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.picker.table, cmd = m.picker.table.Update(msg)
+	return m, cmd
+}
+
+func (m *Model) updateStatusPicker(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	p := &m.picker
+	if p.loading || p.err != nil || len(p.statuses) == 0 {
+		return m, nil
+	}
+	switch {
+	case key.Matches(k, m.keys.Toggle):
+		i := p.table.Cursor()
+		p.selected[i] = !p.selected[i]
+		p.refreshStatusRows()
+		return m, nil
+	case key.Matches(k, m.keys.ToggleAll):
+		all := !slices.Contains(p.selected, false)
+		for i := range p.selected {
+			p.selected[i] = !all
+		}
+		p.refreshStatusRows()
+		return m, nil
+	case key.Matches(k, m.keys.Select):
+		v, ok := p.statusView()
+		if !ok {
+			m.setFlash("Select at least one status", true)
+			return m, nil
+		}
+		return m, m.showView(v)
+	}
+	var cmd tea.Cmd
+	p.table, cmd = p.table.Update(k)
 	return m, cmd
 }

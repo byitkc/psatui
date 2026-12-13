@@ -22,6 +22,8 @@ type KeyMap struct {
 	Copy         key.Binding
 	ClearCache   key.Binding
 	SortNotes    key.Binding
+	Toggle       key.Binding
+	ToggleAll    key.Binding
 	Up           key.Binding
 	Down         key.Binding
 }
@@ -45,6 +47,8 @@ func Default() KeyMap {
 		Copy:         key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "copy link")),
 		ClearCache:   key.NewBinding(key.WithKeys("C"), key.WithHelp("C", "clear cache")),
 		SortNotes:    key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "toggle note order")),
+		Toggle:       key.NewBinding(key.WithKeys("space", "x"), key.WithHelp("space", "toggle")),
+		ToggleAll:    key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "all/none")),
 		Up:           key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
 		Down:         key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
 	}
@@ -95,6 +99,13 @@ func (k KeyMap) PickerHelp(deletable bool) Help {
 	if deletable {
 		short = append(short, k.DeleteFilter)
 	}
+	return Help{Short: short, Full: [][]key.Binding{short}}
+}
+
+// StatusPickerHelp is the board status selection's help.
+func (k KeyMap) StatusPickerHelp() Help {
+	apply := key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "show tickets"))
+	short := []key.Binding{k.Toggle, k.ToggleAll, apply, k.Back}
 	return Help{Short: short, Full: [][]key.Binding{short}}
 }
 

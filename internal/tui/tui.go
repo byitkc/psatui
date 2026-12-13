@@ -25,7 +25,8 @@ const requestTimeout = 60 * time.Second
 type Service interface {
 	Me() model.Member
 	MyTickets(ctx context.Context) ([]model.Ticket, error)
-	BoardTickets(ctx context.Context, boardID int) ([]model.Ticket, error)
+	BoardTickets(ctx context.Context, boardID int, statusIDs []int) ([]model.Ticket, error)
+	OpenBoardStatuses(ctx context.Context, boardID int) ([]model.BoardStatus, error)
 	SearchTickets(ctx context.Context, query string) ([]model.Ticket, error)
 	Ticket(ctx context.Context, id int) (model.Ticket, error)
 	TicketNotes(ctx context.Context, id int) ([]model.Note, error)
@@ -265,6 +266,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.picker.receiveBoards(msg)
 		return m, nil
 
+	case statusesMsg:
+		m.picker.receiveStatuses(msg, m.list.view)
+		return m, nil
+
 	case tea.KeyPressMsg:
 		if key.Matches(msg, m.keys.ForceQuit) {
 			return m, tea.Quit
@@ -317,6 +322,9 @@ func (m *Model) currentHelp() keys.Help {
 	case scrDetail:
 		return m.keys.DetailHelp()
 	case scrPicker:
+		if m.picker.kind == pickStatus {
+			return m.keys.StatusPickerHelp()
+		}
 		return m.keys.PickerHelp(m.picker.kind == pickFilter)
 	case scrPrompt:
 		return m.keys.PromptHelp()

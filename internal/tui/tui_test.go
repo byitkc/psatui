@@ -26,6 +26,7 @@ type fakeService struct {
 	ticketsErr  error
 	notes       []model.Note
 	boards      []model.Named
+	statuses    []model.BoardStatus
 	cacheClears int
 }
 
@@ -44,9 +45,22 @@ func (f *fakeService) MyTickets(context.Context) ([]model.Ticket, error) {
 	return f.tickets, f.ticketsErr
 }
 
-func (f *fakeService) BoardTickets(_ context.Context, id int) ([]model.Ticket, error) {
-	f.record("board:" + itoa(id))
+func (f *fakeService) BoardTickets(_ context.Context, id int, statusIDs []int) ([]model.Ticket, error) {
+	call := "board:" + itoa(id)
+	if len(statusIDs) > 0 {
+		ids := make([]string, len(statusIDs))
+		for i, s := range statusIDs {
+			ids[i] = itoa(s)
+		}
+		call += ":status=" + strings.Join(ids, ",")
+	}
+	f.record(call)
 	return f.tickets, f.ticketsErr
+}
+
+func (f *fakeService) OpenBoardStatuses(_ context.Context, id int) ([]model.BoardStatus, error) {
+	f.record("statuses:" + itoa(id))
+	return f.statuses, nil
 }
 
 func (f *fakeService) SearchTickets(_ context.Context, q string) ([]model.Ticket, error) {
@@ -533,18 +547,22 @@ func TestBoardPickerAndSavedFilters(t *testing.T) {
 	h := newHarness(t, false)
 	h.svc.boards = []model.Named{{ID: 3, Name: "Help Desk"}, {ID: 7, Name: "Projects"}}
 
+	h.svc.statuses = []model.BoardStatus{{ID: 51, Name: "New"}, {ID: 52, Name: "Waiting"}}
+
 	h.key("b")
 	h.requireView("Help Desk", "Projects")
 	h.key("j")
 	h.key("enter")
+	h.requireView("Open statuses on Projects", "[x] New", "[x] Waiting")
+	h.key("enter")
 	if got := h.svc.lastCall(); got != "board:7" {
-		t.Fatalf("last call = %q, want board:7", got)
+		t.Fatalf("last call = %q, want board:7 (all statuses = no status filter)", got)
 	}
 	h.requireView("Board: Projects")
 
 	// Save the board view under a custom name.
 	h.key("s")
-	for range len("Board: Projects") {
+	for range len(h.m.list.view.Title()) {
 		h.send(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	}
 	h.typeText("Proj")
@@ -573,6 +591,50 @@ func TestBoardPickerAndSavedFilters(t *testing.T) {
 		t.Errorf("after delete saved = %+v", got)
 	}
 	h.requireView("No saved filters")
+}
+
+func TestBoardStatusSelection(t *testing.T) {
+	h := newHarness(t, false)
+	h.svc.boards = []model.Named{{ID: 3, Name: "Help Desk"}}
+	h.svc.statuses = []model.BoardStatus{{ID: 11, Name: "New"}, {ID: 12, Name: "In Progress"}, {ID: 13, Name: "Waiting"}}
+
+	h.key("b")
+	h.key("enter")
+	if got := h.svc.lastCall(); got != "statuses:3" {
+		t.Fatalf("last call = %q, want statuses:3", got)
+	}
+	h.requireView("[x] New", "[x] In Progress", "[x] Waiting", "space toggle")
+
+	// Uncheck "In Progress".
+	h.key("j")
+	h.send(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	h.requireView("[x] New", "[ ] In Progress", "[x] Waiting")
+	h.key("enter")
+	if got := h.svc.lastCall(); got != "board:3:status=11,13" {
+		t.Fatalf("last call = %q, want board:3:status=11,13", got)
+	}
+	h.requireView("Board: Help Desk · New, Waiting")
+
+	// Reopening the same board restores the selection.
+	h.key("b")
+	h.key("enter")
+	h.requireView("[x] New", "[ ] In Progress", "[x] Waiting")
+
+	// None selected is refused; esc returns to the list.
+	h.key("a") // not all selected -> select all
+	h.requireView("[x] In Progress")
+	h.key("a") // all selected -> clear
+	h.requireView("[ ] New", "[ ] In Progress", "[ ] Waiting")
+	before := h.svc.lastCall()
+	h.key("enter")
+	if h.svc.lastCall() != before || h.m.screen != scrPicker {
+		t.Errorf("applied an empty status selection")
+	}
+	h.requireView("Select at least one status")
+	h.key("esc")
+	if h.m.screen != scrList {
+		t.Errorf("esc from status picker: screen = %v, want list", h.m.screen)
+	}
 }
 
 func TestLoadErrorAndRetry(t *testing.T) {

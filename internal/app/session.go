@@ -73,9 +73,31 @@ func (s *Session) MyTickets(ctx context.Context) ([]model.Ticket, error) {
 	return s.client.Tickets(ctx, psa.MyTicketsCondition(s.me.Identifier), ticketLimit)
 }
 
-// BoardTickets returns open tickets on a board.
-func (s *Session) BoardTickets(ctx context.Context, boardID int) ([]model.Ticket, error) {
-	return s.client.Tickets(ctx, psa.BoardTicketsCondition(boardID), ticketLimit)
+// BoardTickets returns open tickets on a board, limited to statusIDs when any
+// are given.
+func (s *Session) BoardTickets(ctx context.Context, boardID int, statusIDs []int) ([]model.Ticket, error) {
+	return s.client.Tickets(ctx, psa.BoardTicketsCondition(boardID, statusIDs), ticketLimit)
+}
+
+// OpenBoardStatuses returns a board's active, non-closed statuses in board
+// order (cached).
+func (s *Session) OpenBoardStatuses(ctx context.Context, boardID int) ([]model.BoardStatus, error) {
+	all, err := s.lookups.BoardStatuses(ctx, boardID)
+	if err != nil {
+		return nil, err
+	}
+	return OpenStatuses(all), nil
+}
+
+// OpenStatuses drops closed statuses.
+func OpenStatuses(all []model.BoardStatus) []model.BoardStatus {
+	open := make([]model.BoardStatus, 0, len(all))
+	for _, st := range all {
+		if !st.ClosedStatus {
+			open = append(open, st)
+		}
+	}
+	return open
 }
 
 // SearchTickets finds tickets by number, summary, or company name.

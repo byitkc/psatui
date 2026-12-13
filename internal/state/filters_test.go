@@ -2,6 +2,7 @@ package state
 
 import (
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -27,7 +28,7 @@ func TestFiltersRoundTrip(t *testing.T) {
 	}
 
 	want := []Filter{
-		{Name: "Help desk", View: View{Kind: ViewBoard, BoardID: 3, BoardName: "Help Desk"}},
+		{Name: "Help desk", View: View{Kind: ViewBoard, BoardID: 3, BoardName: "Help Desk", StatusIDs: []int{5, 6}, StatusNames: []string{"New", "Waiting"}}},
 		{Name: "Printers", View: View{Kind: ViewSearch, Query: "printer"}},
 	}
 	if err := fs.Save(want); err != nil {
@@ -37,7 +38,7 @@ func TestFiltersRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
@@ -99,9 +100,14 @@ func TestUpsertAndRemove(t *testing.T) {
 
 func TestViewTitle(t *testing.T) {
 	tests := map[string]View{
-		"My tickets":       {Kind: ViewMine},
-		"Board: Help Desk": {Kind: ViewBoard, BoardName: "Help Desk"},
-		"Search: printer":  {Kind: ViewSearch, Query: "printer"},
+		"My tickets":                       {Kind: ViewMine},
+		"Board: Help Desk":                 {Kind: ViewBoard, BoardName: "Help Desk"},
+		"Board: Help Desk · New, Assigned": {Kind: ViewBoard, BoardName: "Help Desk", StatusNames: []string{"New", "Assigned"}},
+		"Board: Help Desk · 4 statuses": {
+			Kind: ViewBoard, BoardName: "Help Desk",
+			StatusNames: []string{"New", "Assigned", "Waiting on Customer", "Scheduled - Onsite Visit"},
+		},
+		"Search: printer": {Kind: ViewSearch, Query: "printer"},
 	}
 	for want, v := range tests {
 		if got := v.Title(); got != want {

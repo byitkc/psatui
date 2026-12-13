@@ -142,7 +142,7 @@ func (m *Model) loadList() tea.Cmd {
 		)
 		switch v.Kind {
 		case state.ViewBoard:
-			ts, err = svc.BoardTickets(ctx, v.BoardID)
+			ts, err = svc.BoardTickets(ctx, v.BoardID, v.StatusIDs)
 		case state.ViewSearch:
 			ts, err = svc.SearchTickets(ctx, v.Query)
 		default:
