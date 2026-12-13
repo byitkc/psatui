@@ -6,7 +6,8 @@
 - [ ] Decide how `clientId` is supplied (ldflags or config)
 - [ ] Register a `clientId` at developer.connectwise.com
 - [ ] Scaffold `cmd/psatui` and `internal/` package layout
-- [ ] Add govulncheck GitHub Action (PRs + scheduled)
+- [x] Add govulncheck GitHub Action (PRs + scheduled)
+- [x] Add GoReleaser config and tag-triggered release workflow
 
 ## Phase 1: Read-only
 

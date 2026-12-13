@@ -8,6 +8,15 @@ Terminal UI for ConnectWise PSA (Manage): list, view, update, and create service
 - Check (run before reporting done): `gofmt -l . && go vet ./... && go test ./...`
 - Before push: `govulncheck ./...`
 - Run: `go run ./cmd/psatui`
+- Release check (local): `go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean` (output in `dist/`, gitignored)
+- Makefile shortcuts: `make check`, `make vuln`, `make snapshot`, `make install` (to `~/.local/bin`, override with `BINDIR=`), `make uninstall`, `make clean`
+
+## CI/CD
+
+- `.github/workflows/govulncheck.yml`: govulncheck on pushes to `main`, every PR, weekly, and on demand. Uses the Go version from `go.mod`.
+- `.github/workflows/release.yml`: on a `v*` tag, runs govulncheck, then GoReleaser (`.goreleaser.yaml`) to publish Linux/macOS/Windows amd64+arm64 archives and checksums to a GitHub release.
+- The version comes from the tag via `-X main.version`; `psatui version` prints it.
+- Pushing a release tag is a push: only with the user's confirmation.
 
 ## Layout
 

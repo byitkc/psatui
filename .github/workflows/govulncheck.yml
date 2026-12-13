@@ -1,0 +1,24 @@
+name: govulncheck
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly, Monday 13:00 UTC: catches new advisories for unchanged code.
+    - cron: "0 13 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: golang/govulncheck-action@v1.1.0
+        with:
+          # Scan with the Go version pinned in go.mod so stdlib findings match
+          # what we build with.
+          go-version-input: ""
+          go-version-file: go.mod
