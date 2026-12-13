@@ -100,6 +100,21 @@ func OpenStatuses(all []model.BoardStatus) []model.BoardStatus {
 	return open
 }
 
+// CustomTickets returns tickets matching a custom filter.
+func (s *Session) CustomTickets(ctx context.Context, f psa.TicketFilter) ([]model.Ticket, error) {
+	return s.client.Tickets(ctx, f.Condition(), ticketLimit)
+}
+
+// Priorities returns ticket priorities (cached).
+func (s *Session) Priorities(ctx context.Context) ([]model.Priority, error) {
+	return s.lookups.Priorities(ctx)
+}
+
+// Members returns active members (cached).
+func (s *Session) Members(ctx context.Context) ([]model.Member, error) {
+	return s.lookups.Members(ctx)
+}
+
 // SearchTickets finds tickets by number, summary, or company name.
 func (s *Session) SearchTickets(ctx context.Context, query string) ([]model.Ticket, error) {
 	return s.client.Tickets(ctx, psa.SearchCondition(query), ticketLimit)

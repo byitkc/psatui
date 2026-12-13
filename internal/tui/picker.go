@@ -294,6 +294,17 @@ func (m *Model) updatePicker(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.openBoard(m.picker.views[i])
 			}
 			return m, m.showView(m.picker.views[i])
+		case m.picker.kind == pickFilter && key.Matches(k, m.keys.EditFilter):
+			i := m.picker.table.Cursor()
+			if i < 0 || i >= len(m.filters) {
+				return m, nil
+			}
+			f := m.filters[i]
+			if f.Kind == state.ViewSearch {
+				m.setFlash("Search filters can't be edited; search again and save with s", true)
+				return m, nil
+			}
+			return m, m.openEditor(f.View, f.Name)
 		case m.picker.kind == pickFilter && key.Matches(k, m.keys.DeleteFilter):
 			i := m.picker.table.Cursor()
 			if i < 0 || i >= len(m.filters) {

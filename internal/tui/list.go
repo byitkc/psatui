@@ -145,6 +145,8 @@ func (m *Model) loadList() tea.Cmd {
 			ts, err = svc.BoardTickets(ctx, v.BoardID, v.StatusIDs, v.Closed)
 		case state.ViewSearch:
 			ts, err = svc.SearchTickets(ctx, v.Query)
+		case state.ViewCustom:
+			ts, err = svc.CustomTickets(ctx, ticketFilter(v))
 		default:
 			ts, err = svc.MyTickets(ctx)
 		}
@@ -173,6 +175,8 @@ func (m *Model) updateList(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.openPrompt(promptSearch, "")
 	case key.Matches(k, m.keys.OpenTicket):
 		return m, m.openPrompt(promptOpenTicket, "")
+	case key.Matches(k, m.keys.NewFilter):
+		return m, m.openEditor(m.list.view, "")
 	case key.Matches(k, m.keys.EditStatuses):
 		switch {
 		case m.list.view.Kind != state.ViewBoard:

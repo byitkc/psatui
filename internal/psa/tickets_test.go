@@ -18,6 +18,13 @@ func TestTicketConditions(t *testing.T) {
 		{"board", BoardTicketsCondition(12, nil, false), `closedFlag = false and board/id = 12`},
 		{"board statuses", BoardTicketsCondition(12, []int{5, 9}, false), `closedFlag = false and board/id = 12 and status/id in (5, 9)`},
 		{"board closed ignores open statuses", BoardTicketsCondition(12, []int{5, 9}, true), `closedFlag = true and board/id = 12`},
+		{"custom empty", TicketFilter{}.Condition(), `closedFlag = false`},
+		{
+			"custom all", TicketFilter{BoardID: 3, StatusIDs: []int{5}, PriorityIDs: []int{1, 2}, OwnerIdentifier: "jdoe", Company: " Acme \"Co\" "}.Condition(),
+			`closedFlag = false and board/id = 3 and status/id in (5) and priority/id in (1, 2) and owner/identifier = "jdoe" and company/name contains "Acme \"Co\""`,
+		},
+		{"custom statuses need a board", TicketFilter{StatusIDs: []int{5}}.Condition(), `closedFlag = false`},
+		{"custom closed ignores statuses", TicketFilter{BoardID: 3, StatusIDs: []int{5}, Closed: true}.Condition(), `closedFlag = true and board/id = 3`},
 		{"search number", SearchCondition(" 4521 "), `id = 4521`},
 		{"search #number", SearchCondition("#4521"), `id = 4521`},
 		{"search text", SearchCondition("printer"), `summary contains "printer" or company/name contains "printer"`},
