@@ -34,10 +34,13 @@ type pickerModel struct {
 	loading bool
 	err     error
 
-	// pickBoard only: every board offered, and the live search over them.
-	boards    []model.Named
-	search    textinput.Model
-	searching bool
+	// pickBoard only: every board offered, the live search over them, and
+	// the hidden boards, left out unless showHidden.
+	boards     []model.Named
+	search     textinput.Model
+	searching  bool
+	hidden     []int
+	showHidden bool
 
 	// pickStatus only: the board being opened and the selection. auto applies
 	// a remembered selection without showing the picker.
@@ -70,25 +73,51 @@ func (p *pickerModel) resize(width, height int) {
 	p.search.SetWidth(max(width-4, 10))
 }
 
-// showBoards lists boards as picker rows.
+// showBoards lists boards as picker rows, marking hidden ones.
 func (p *pickerModel) showBoards(boards []model.Named) {
 	names := make([]string, len(boards))
 	views := make([]state.View, len(boards))
 	for i, b := range boards {
 		names[i] = b.Name
+		if slices.Contains(p.hidden, b.ID) {
+			names[i] += "  (hidden)"
+		}
 		views[i] = state.View{Kind: state.ViewBoard, BoardID: b.ID, BoardName: b.Name}
 	}
 	p.setItems(names, views)
 }
 
-// filterBoards shows the boards matching the search, or every board when the
-// search is empty.
+// listedBoards are the boards offered: all of them with showHidden, else the
+// ones not hidden.
+func (p *pickerModel) listedBoards() []model.Named {
+	if p.showHidden {
+		return p.boards
+	}
+	return visibleBoards(p.boards, p.hidden)
+}
+
+// visibleBoards returns boards without the hidden ones.
+func visibleBoards(boards []model.Named, hidden []int) []model.Named {
+	if len(hidden) == 0 {
+		return boards
+	}
+	out := make([]model.Named, 0, len(boards))
+	for _, b := range boards {
+		if !slices.Contains(hidden, b.ID) {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// filterBoards shows the listed boards matching the search, or all listed
+// boards when the search is empty.
 func (p *pickerModel) filterBoards() {
 	if strings.TrimSpace(p.search.Value()) == "" {
-		p.showBoards(p.boards)
+		p.showBoards(p.listedBoards())
 		return
 	}
-	p.showBoards(searchBoards(p.search.Value(), p.boards))
+	p.showBoards(searchBoards(p.search.Value(), p.listedBoards()))
 }
 
 func (p *pickerModel) setItems(names []string, views []state.View) {
@@ -210,6 +239,9 @@ func (p *pickerModel) view(st theme.Styles) string {
 		if p.searching && strings.TrimSpace(p.search.Value()) != "" {
 			return search + st.Muted.Render(`No boards match "`+strings.TrimSpace(p.search.Value())+`".`)
 		}
+		if len(p.boards) > 0 {
+			return search + st.Muted.Render("Every board is hidden. Press H to show hidden boards.")
+		}
 		return search + st.Muted.Render("No boards.")
 	}
 	return search + p.table.View()
@@ -255,6 +287,7 @@ func (m *Model) openBoardPicker() tea.Cmd {
 // resolves a board name (psatui --board) when they arrive.
 func (m *Model) loadBoardPicker(title, query string) tea.Cmd {
 	m.newPicker(pickBoard, title)
+	m.picker.hidden = slices.Clone(m.prefs.HiddenBoards)
 	m.picker.loading = true
 	svc := m.svc
 	return m.request(func(ctx context.Context) tea.Msg {
@@ -271,7 +304,13 @@ func (m *Model) resolveBoard(msg boardsMsg) tea.Cmd {
 		m.picker.receiveBoards(msg)
 		return nil
 	}
-	matches := matchBoards(msg.query, msg.boards)
+	// Visible boards first; a hidden board is only offered when nothing
+	// visible matches.
+	matches := matchBoards(msg.query, visibleBoards(msg.boards, m.picker.hidden))
+	if len(matches) == 0 {
+		matches = matchBoards(msg.query, msg.boards)
+		m.picker.showHidden = len(matches) > 0
+	}
 	switch len(matches) {
 	case 1:
 		b := matches[0]
@@ -324,6 +363,18 @@ func (m *Model) updatePicker(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case m.picker.kind == pickBoard && !m.picker.loading && m.picker.err == nil && key.Matches(k, m.keys.Search):
 			return m, m.startBoardSearch()
+		case m.picker.kind == pickBoard && !m.picker.loading && m.picker.err == nil && key.Matches(k, m.keys.HideBoard):
+			return m, m.hideBoardAtCursor()
+		case m.picker.kind == pickBoard && !m.picker.loading && m.picker.err == nil && key.Matches(k, m.keys.ShowHidden):
+			p := &m.picker
+			p.showHidden = !p.showHidden
+			p.filterBoards()
+			if p.showHidden {
+				m.setFlash("Showing hidden boards (h unhides one)", false)
+			} else {
+				m.setFlash("Hidden boards are not shown", false)
+			}
+			return m, nil
 		case key.Matches(k, m.keys.Back):
 			m.screen = m.previous
 			return m, nil
@@ -380,6 +431,27 @@ func (m *Model) updatePicker(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.picker.table, cmd = m.picker.table.Update(msg)
 	return m, cmd
+}
+
+// hideBoardAtCursor hides the highlighted board, or unhides it, and saves the
+// change. The cursor stays at the same row.
+func (m *Model) hideBoardAtCursor() tea.Cmd {
+	p := &m.picker
+	i := p.table.Cursor()
+	if i < 0 || i >= len(p.views) {
+		return nil
+	}
+	b := p.views[i]
+	hidden := m.toggleHiddenBoard(b.BoardID)
+	p.hidden = slices.Clone(m.prefs.HiddenBoards)
+	p.filterBoards()
+	p.table.SetCursor(min(i, len(p.views)-1))
+	if hidden {
+		m.setFlash("Hid "+b.BoardName+" (H shows hidden boards)", false)
+	} else {
+		m.setFlash("Unhid "+b.BoardName, false)
+	}
+	return m.savePrefs()
 }
 
 func (m *Model) startBoardSearch() tea.Cmd {

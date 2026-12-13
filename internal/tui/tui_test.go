@@ -1165,6 +1165,84 @@ func TestBoardPickerSearch(t *testing.T) {
 	}
 }
 
+func TestHideBoards(t *testing.T) {
+	h := newHarness(t, false)
+	h.svc.boards = []model.Named{{ID: 1, Name: "Help Desk"}, {ID: 2, Name: "zzzOld Board"}, {ID: 3, Name: "Projects"}}
+	h.key("b")
+	h.requireView("h hide/unhide board", "H show hidden boards")
+	h.key("j")
+	h.key("h")
+	if got := h.m.picker.names; !slices.Equal(got, []string{"Help Desk", "Projects"}) {
+		t.Fatalf("after hiding: rows = %q", got)
+	}
+	if h.m.picker.table.Cursor() != 1 {
+		t.Errorf("cursor = %d, want 1 (same row)", h.m.picker.table.Cursor())
+	}
+	h.requireView("Hid zzzOld Board (H shows hidden boards)")
+	if last := h.prefs.saved[len(h.prefs.saved)-1]; !slices.Equal(last.HiddenBoards, []int{2}) {
+		t.Fatalf("saved hidden boards = %v", last.HiddenBoards)
+	}
+
+	// Hidden boards stay out of search, and out of the list next time.
+	h.key("/")
+	h.typeText("old")
+	h.requireView(`No boards match "old"`)
+	h.key("esc")
+	h.key("esc")
+	h.key("b")
+	if got := h.m.picker.names; !slices.Equal(got, []string{"Help Desk", "Projects"}) {
+		t.Fatalf("reopened: rows = %q", got)
+	}
+
+	// H shows them marked; h unhides.
+	h.key("H")
+	if got := h.m.picker.names; !slices.Equal(got, []string{"Help Desk", "zzzOld Board  (hidden)", "Projects"}) {
+		t.Fatalf("show hidden: rows = %q", got)
+	}
+	h.key("j")
+	h.key("h")
+	h.requireView("Unhid zzzOld Board")
+	if last := h.prefs.saved[len(h.prefs.saved)-1]; len(last.HiddenBoards) != 0 {
+		t.Errorf("after unhide: saved hidden boards = %v", last.HiddenBoards)
+	}
+	if got := h.m.picker.names; !slices.Equal(got, []string{"Help Desk", "zzzOld Board", "Projects"}) {
+		t.Errorf("after unhide: rows = %q", got)
+	}
+}
+
+func TestHiddenBoardsElsewhere(t *testing.T) {
+	boards := []model.Named{{ID: 1, Name: "Help Desk"}, {ID: 2, Name: "Help Desk Old"}, {ID: 3, Name: "zzzArchive"}}
+	start := func(t *testing.T) *harness {
+		h := newHarnessWithPrefs(t, false, state.Prefs{HiddenBoards: []int{2, 3}})
+		h.svc.boards = boards
+		h.svc.statuses = []model.BoardStatus{{ID: 51, Name: "New"}}
+		return h
+	}
+
+	t.Run("filter editor leaves hidden boards out", func(t *testing.T) {
+		h := start(t)
+		h.key("F")
+		h.requireView("Help Desk")
+		if v := h.view(); strings.Contains(v, "Help Desk Old") || strings.Contains(v, "zzzArchive") {
+			t.Errorf("hidden boards offered:\n%s", v)
+		}
+	})
+	t.Run("--board prefers visible boards", func(t *testing.T) {
+		h := start(t)
+		h.exec(h.m.loadBoardPicker("Boards", "help"))
+		if got := h.m.picker.board.BoardName; got != "Help Desk" {
+			t.Errorf("--board help opened %q, want Help Desk (Help Desk Old is hidden)", got)
+		}
+	})
+	t.Run("--board still finds a hidden board", func(t *testing.T) {
+		h := start(t)
+		h.exec(h.m.loadBoardPicker("Boards", "archive"))
+		if got := h.m.picker.board.BoardName; got != "zzzArchive" {
+			t.Errorf("--board archive opened %q, want zzzArchive", got)
+		}
+	})
+}
+
 func TestBoardStatusSelection(t *testing.T) {
 	h := newHarness(t, false)
 	h.svc.boards = []model.Named{{ID: 3, Name: "Help Desk"}}

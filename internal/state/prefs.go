@@ -18,6 +18,9 @@ type Prefs struct {
 	// An empty list means all open statuses. A board that is absent has no
 	// remembered selection, so opening it asks for one.
 	BoardStatuses map[int][]int `json:"board_statuses,omitempty"`
+	// HiddenBoards are board IDs left out of the board list and the filter
+	// editor. Saved filters and psatui --board can still open them.
+	HiddenBoards []int `json:"hidden_boards,omitempty"`
 }
 
 const prefsFile = "prefs.json"

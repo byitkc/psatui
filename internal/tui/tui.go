@@ -4,6 +4,7 @@ package tui
 import (
 	"context"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -224,6 +225,7 @@ func (m *Model) savePrefs() tea.Cmd {
 	m.prefs.NotesNewestFirst = m.detail.newestFirst
 	p := m.prefs
 	p.BoardStatuses = maps.Clone(m.prefs.BoardStatuses) // the command runs concurrently
+	p.HiddenBoards = slices.Clone(m.prefs.HiddenBoards)
 	store := m.d.PrefsStore
 	return func() tea.Msg {
 		if err := store.Save(p); err != nil {
@@ -231,6 +233,17 @@ func (m *Model) savePrefs() tea.Cmd {
 		}
 		return nil
 	}
+}
+
+// toggleHiddenBoard hides a board, or shows it again, and reports whether it
+// is now hidden.
+func (m *Model) toggleHiddenBoard(boardID int) bool {
+	if i := slices.Index(m.prefs.HiddenBoards, boardID); i >= 0 {
+		m.prefs.HiddenBoards = slices.Delete(slices.Clone(m.prefs.HiddenBoards), i, i+1)
+		return false
+	}
+	m.prefs.HiddenBoards = append(slices.Clone(m.prefs.HiddenBoards), boardID)
+	return true
 }
 
 // rememberBoardStatuses records the status selection for a board. An empty

@@ -19,6 +19,8 @@ type KeyMap struct {
 	SaveFilter   key.Binding
 	DeleteFilter key.Binding
 	StarFilter   key.Binding
+	HideBoard    key.Binding
+	ShowHidden   key.Binding
 	Open         key.Binding
 	Copy         key.Binding
 	ClearCache   key.Binding
@@ -51,6 +53,8 @@ func Default() KeyMap {
 		SaveFilter:   key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "save filter")),
 		DeleteFilter: key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete filter")),
 		StarFilter:   key.NewBinding(key.WithKeys("*"), key.WithHelp("*", "star filter")),
+		HideBoard:    key.NewBinding(key.WithKeys("h"), key.WithHelp("h", "hide/unhide board")),
+		ShowHidden:   key.NewBinding(key.WithKeys("H"), key.WithHelp("H", "show hidden boards")),
 		Open:         key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open in browser")),
 		Copy:         key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "copy link")),
 		ClearCache:   key.NewBinding(key.WithKeys("C"), key.WithHelp("C", "clear cache")),
@@ -121,7 +125,7 @@ func (k KeyMap) PickerHelp() Help {
 // BoardPickerHelp is the board picker's help; searching shows the keys that
 // work while typing a search.
 func (k KeyMap) BoardPickerHelp(searching bool) Help {
-	short := []key.Binding{k.Select, k.Search, k.Back}
+	short := []key.Binding{k.Select, k.Search, k.HideBoard, k.ShowHidden, k.Back}
 	if searching {
 		short = []key.Binding{
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open board")),
