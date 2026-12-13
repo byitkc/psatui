@@ -38,3 +38,9 @@ go.work.sum
 
 # PSA API spec (download from gist, see PLAN.md)
 ref/api_spec/psa_api_spec.json
+
+# GoReleaser output
+dist/
+
+# Local build output
+/psatui
