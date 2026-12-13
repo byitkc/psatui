@@ -56,8 +56,46 @@ The API client is hand-written for the ~25 endpoints in use rather than generate
 - Change status (board-scoped), owner, priority, resources.
 - Log time, including a running timer tied to a ticket.
 - Create ticket with board-dependent type/subtype/item/status dropdowns.
+  - Build the create flow as a form with Huh (https://github.com/charmbracelet/huh), which already runs inside Bubble Tea v2.
+  - Ticket templates (optional): see below. Do not start them until ticket creation work begins.
 - Confirm any change that would email a customer.
 - Conflict check on `_info.lastUpdated` before saving.
+
+#### Ticket templates (optional, deferred)
+
+Templates are an optional way to create tickets. Plain ticket creation must work without them. Design and implementation wait until ticket creation is being built.
+
+- Each template is defined in YAML and describes its own Huh form: which questions to ask, their field types, options, defaults, and validation.
+- A template can also preset ticket fields (board, type/subtype/item, priority, etc.) and map answers into the summary and description.
+- When creating a ticket, the user picks a template by its `title`; titles must be unique.
+- Illustrative shape only; the schema is decided when this is built:
+
+```yaml
+title: New User Onboarding
+board: Help Desk
+type: Request
+priority: Priority 3 - Normal Response
+summary: "New user: {{ .first_name }} {{ .last_name }}"
+questions:
+  - key: first_name
+    prompt: First name
+    kind: input
+    required: true
+  - key: last_name
+    prompt: Last name
+    kind: input
+    required: true
+  - key: start_date
+    prompt: Start date
+    kind: input
+  - key: licenses
+    prompt: Licenses needed
+    kind: multiselect
+    options: [M365 Business Premium, Teams Phone, Adobe Acrobat]
+description: |
+  Start date: {{ .start_date }}
+  Licenses: {{ join .licenses ", " }}
+```
 
 ### Phase 3: extras
 
