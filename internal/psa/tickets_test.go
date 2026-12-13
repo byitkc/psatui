@@ -15,8 +15,9 @@ func TestTicketConditions(t *testing.T) {
 		want string
 	}{
 		{"mine", MyTicketsCondition("jdoe"), `closedFlag = false and (owner/identifier = "jdoe" or resources contains "jdoe")`},
-		{"board", BoardTicketsCondition(12, nil), `closedFlag = false and board/id = 12`},
-		{"board statuses", BoardTicketsCondition(12, []int{5, 9}), `closedFlag = false and board/id = 12 and status/id in (5, 9)`},
+		{"board", BoardTicketsCondition(12, nil, false), `closedFlag = false and board/id = 12`},
+		{"board statuses", BoardTicketsCondition(12, []int{5, 9}, false), `closedFlag = false and board/id = 12 and status/id in (5, 9)`},
+		{"board closed ignores open statuses", BoardTicketsCondition(12, []int{5, 9}, true), `closedFlag = true and board/id = 12`},
 		{"search number", SearchCondition(" 4521 "), `id = 4521`},
 		{"search #number", SearchCondition("#4521"), `id = 4521`},
 		{"search text", SearchCondition("printer"), `summary contains "printer" or company/name contains "printer"`},
@@ -40,7 +41,7 @@ func TestTicketsRequest(t *testing.T) {
 	defer srv.Close()
 	c, _ := testClient(t, srv, nil)
 
-	ts, err := c.Tickets(context.Background(), BoardTicketsCondition(3, nil), 50)
+	ts, err := c.Tickets(context.Background(), BoardTicketsCondition(3, nil, false), 50)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -73,10 +73,10 @@ func (s *Session) MyTickets(ctx context.Context) ([]model.Ticket, error) {
 	return s.client.Tickets(ctx, psa.MyTicketsCondition(s.me.Identifier), ticketLimit)
 }
 
-// BoardTickets returns open tickets on a board, limited to statusIDs when any
-// are given.
-func (s *Session) BoardTickets(ctx context.Context, boardID int, statusIDs []int) ([]model.Ticket, error) {
-	return s.client.Tickets(ctx, psa.BoardTicketsCondition(boardID, statusIDs), ticketLimit)
+// BoardTickets returns a board's open tickets (limited to statusIDs when any
+// are given) or, when closed is set, its closed tickets.
+func (s *Session) BoardTickets(ctx context.Context, boardID int, statusIDs []int, closed bool) ([]model.Ticket, error) {
+	return s.client.Tickets(ctx, psa.BoardTicketsCondition(boardID, statusIDs, closed), ticketLimit)
 }
 
 // OpenBoardStatuses returns a board's active, non-closed statuses in board

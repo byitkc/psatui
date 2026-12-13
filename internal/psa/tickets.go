@@ -60,18 +60,19 @@ func MyTicketsCondition(memberIdentifier string) Condition {
 	)
 }
 
-// BoardTicketsCondition matches open tickets on a board, limited to statusIDs
-// when any are given.
-func BoardTicketsCondition(boardID int, statusIDs []int) Condition {
+// BoardTicketsCondition matches a board's open tickets, limited to statusIDs
+// when any are given, or its closed tickets when closed is set (statusIDs are
+// open statuses, so they do not apply then).
+func BoardTicketsCondition(boardID int, statusIDs []int, closed bool) Condition {
 	var status Condition
-	if len(statusIDs) > 0 {
+	if !closed && len(statusIDs) > 0 {
 		ids := make([]any, len(statusIDs))
 		for i, id := range statusIDs {
 			ids[i] = id
 		}
 		status = In("status/id", ids...)
 	}
-	return And(Eq("closedFlag", false), Eq("board/id", boardID), status)
+	return And(Eq("closedFlag", closed), Eq("board/id", boardID), status)
 }
 
 // SearchCondition matches a ticket number (all digits, optional leading "#")

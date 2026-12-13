@@ -198,7 +198,7 @@ func (m *Model) openBoard(board state.View) tea.Cmd {
 // openStatusPicker loads the board's open statuses. With auto, a remembered
 // selection is applied directly instead of showing the picker.
 func (m *Model) openStatusPicker(board state.View, auto bool) tea.Cmd {
-	board.StatusIDs, board.StatusNames = nil, nil
+	board.StatusIDs, board.StatusNames, board.Closed = nil, nil, false
 	m.newPicker(pickStatus, "Open statuses on "+board.BoardName)
 	m.picker.board = board
 	m.picker.auto = auto

@@ -32,7 +32,9 @@ type View struct {
 	// statuses. StatusNames is kept for the title.
 	StatusIDs   []int    `json:"status_ids,omitempty"`
 	StatusNames []string `json:"status_names,omitempty"`
-	Query       string   `json:"query,omitempty"`
+	// Closed shows a board's closed tickets instead of its open ones.
+	Closed bool   `json:"closed,omitempty"`
+	Query  string `json:"query,omitempty"`
 }
 
 // maxStatusTitle is the longest status list shown in a title before it is
@@ -44,6 +46,9 @@ func (v View) Title() string {
 	switch v.Kind {
 	case ViewBoard:
 		title := "Board: " + v.BoardName
+		if v.Closed {
+			return title + " · Closed"
+		}
 		if names := strings.Join(v.StatusNames, ", "); names != "" {
 			if len(names) > maxStatusTitle {
 				names = strconv.Itoa(len(v.StatusNames)) + " statuses"
