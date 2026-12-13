@@ -15,6 +15,7 @@ The Technology Group Solutions IT Operations team. Distribution is internal: a s
 - Huh v2 (`charm.land/huh/v2`, v2.0.3: multi-step forms) - https://github.com/charmbracelet/huh
 - teatest v2 (`github.com/charmbracelet/x/exp/teatest/v2`, untagged pseudo-versions) - TUI golden tests
 - go-keyring (private key storage) - https://github.com/zalando/go-keyring
+- adrg/xdg (config, state, and cache locations on Linux, macOS, and Windows) - https://github.com/adrg/xdg
 
 ## References
 
@@ -33,11 +34,12 @@ Check these whenever making changes to the tool.
 
 ```
 cmd/psatui/            main, flags, version via ldflags
-internal/config/       XDG config (~/.config/psatui), private key in OS keyring
+internal/config/       config file, private key in OS keyring (see Storage layout)
+internal/paths/        the only place that resolves config/state/cache paths (adrg/xdg)
 internal/psa/          HTTP client: auth, codebase lookup, conditions builder, pagination,
                        typed errors, 429 backoff, redacted request logging
 internal/psa/model/    hand-written structs for only the fields in use
-internal/store/        cached lookups (boards, statuses, priorities, members) with expiry
+internal/store/        cached lookups (boards, statuses, priorities, members) with expiry, persisted to the cache dir
 internal/tui/          root model and screen stack
   screens/             ticketlist, ticketdetail, ticketform, noteform, timeentry, settings
   components/          shared widgets
@@ -47,6 +49,36 @@ testdata/              cleaned-up API responses for tests
 ```
 
 The API client is hand-written for the ~25 endpoints in use rather than generated from the 1,874-path spec.
+
+## Storage layout
+
+The team uses Linux, macOS, and Windows, so paths are resolved with `github.com/adrg/xdg`, never hard-coded. XDG environment variables (`XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`) override the defaults on every OS.
+
+| Kind | Path (relative to the base dir) | Contents | Safe to delete? |
+|---|---|---|---|
+| Config | `psatui/config.yaml`, later `psatui/templates/*.yaml` | Site, company ID, public key, `clientId` (if from config) | No: user setup |
+| Secrets | OS keyring (service `psatui`) | Private key only; never written to disk | No |
+| State | `psatui/state/` | `psatui.log`, saved filters, last view/board, recent and watched tickets, running timer | Not ideal, but the app recovers |
+| Cache | `psatui/cache/` | Codebase (`companyinfo`) result, lookup lists (boards; statuses, types, subtypes, items per board; priorities; members), each with fetch time and expiry (default 24h) | Yes: re-fetched |
+
+Base dirs that `adrg/xdg` resolves:
+
+| OS | Config | State | Cache |
+|---|---|---|---|
+| Linux | `~/.config` | `~/.local/state` | `~/.cache` |
+| macOS | `~/Library/Application Support` | `~/Library/Application Support` | `~/Library/Caches` |
+| Windows | `%LOCALAPPDATA%` | `%LOCALAPPDATA%` | `%LOCALAPPDATA%\cache` |
+
+On macOS and Windows, config and state share a base dir, which is why state and cache live in their own `state/` and `cache/` subfolders: nothing collides with `config.yaml`.
+
+Rules:
+
+- Ticket details, notes, time entries, companies, and contacts are customer data: keep them in memory only, never on disk.
+- Directories `0700`, files `0600`. `adrg/xdg` creates parent directories with `0700`.
+- Write state and cache files atomically: write a temp file in the same directory, then rename.
+- A corrupt or unreadable cache file is treated as a cache miss, not an error.
+- `psatui cache clear` (and a TUI key) deletes the cache folder.
+- Multiple profiles later: add a profile subfolder under state and cache (e.g. `psatui/cache/<profile>/`).
 
 ## Phases
 

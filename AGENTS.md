@@ -13,7 +13,18 @@ Terminal UI for ConnectWise PSA (Manage): list, view, update, and create service
 
 - `internal/psa`: the only package that does HTTP. Screens never build URLs or conditions.
 - `internal/store`: cached lookups. Screens get boards, statuses, and members from here.
+- `internal/paths`: the only code that resolves file locations, via `github.com/adrg/xdg`.
 - `internal/tui`: Bubble Tea models. `theme/` holds all styles; `keys/` holds all bindings.
+
+## Storage
+
+Full layout in `PLAN.md` (Storage layout). Rules:
+
+- NEVER hard-code `~/.config`, `~/.cache`, `os.UserConfigDir`, or similar; go through `internal/paths` (adrg/xdg). The team runs Linux, macOS, and Windows.
+- Config: `psatui/config.yaml`. State: `psatui/state/`. Cache: `psatui/cache/`. Keep the `state/` and `cache/` subfolders; on macOS and Windows config and state share a base dir.
+- Private key: OS keyring only.
+- NEVER persist ticket details, notes, time entries, companies, or contacts. Cache only PSA setup data (codebase, boards, statuses, types, priorities, members) with an expiry.
+- Directories `0700`, files `0600`, atomic writes (temp file + rename). Treat a corrupt cache file as a miss.
 
 ## API reference
 
@@ -77,7 +88,7 @@ Upstream references (read these before using an unfamiliar API):
 - Never block in `Update`. All I/O runs in a `tea.Cmd` that returns a typed `Msg`, cancelled through `context`.
 - No package-level mutable state. Pass dependencies into constructors.
 - Every screen handles `tea.WindowSizeMsg` and works at 80x24.
-- Stdout belongs to the TUI. Log with `slog` to `$XDG_STATE_HOME/psatui/psatui.log`.
+- Stdout belongs to the TUI. Log with `slog` to `psatui/state/psatui.log` under the state dir (`xdg.StateFile`).
 - Every screen has an error state, a loading state, and an empty state.
 
 ## Secrets and safety
