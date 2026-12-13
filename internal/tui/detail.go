@@ -11,7 +11,6 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/byitkc/psatui/internal/psa/model"
-	"github.com/byitkc/psatui/internal/state"
 	"github.com/byitkc/psatui/internal/tui/theme"
 )
 
@@ -268,16 +267,6 @@ func (m *Model) openDetail(id int) tea.Cmd {
 	}
 	m.screen = scrDetail
 	return m.loadDetail()
-}
-
-func (m *Model) savePrefs() tea.Cmd {
-	store, p := m.d.PrefsStore, state.Prefs{NotesNewestFirst: m.detail.newestFirst}
-	return func() tea.Msg {
-		if err := store.Save(p); err != nil {
-			return flashMsg{text: "Save preferences: " + err.Error(), err: true}
-		}
-		return nil
-	}
 }
 
 func (m *Model) loadDetail() tea.Cmd {

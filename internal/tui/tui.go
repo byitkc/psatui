@@ -3,6 +3,8 @@ package tui
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -98,6 +100,8 @@ type Model struct {
 	picker  pickerModel
 	prompt  promptModel
 	filters []state.Filter
+	// prefs mirrors the saved preferences; savePrefs writes it.
+	prefs state.Prefs
 
 	flash    string
 	flashErr bool
@@ -115,6 +119,8 @@ func New(d Deps) *Model {
 		list:   newListModel(state.View{Kind: state.ViewMine}),
 		detail: newDetailModel(),
 	}
+	m.prefs = d.Prefs
+	m.prefs.BoardStatuses = maps.Clone(d.Prefs.BoardStatuses)
 	m.detail.newestFirst = d.Prefs.NotesNewestFirst
 	m.applyTheme(true)
 	if d.NeedsSetup {
@@ -196,6 +202,33 @@ func (m *Model) loadFilters() tea.Cmd {
 	}
 }
 
+// savePrefs writes the current preferences in the background.
+func (m *Model) savePrefs() tea.Cmd {
+	m.prefs.NotesNewestFirst = m.detail.newestFirst
+	p := m.prefs
+	p.BoardStatuses = maps.Clone(m.prefs.BoardStatuses) // the command runs concurrently
+	store := m.d.PrefsStore
+	return func() tea.Msg {
+		if err := store.Save(p); err != nil {
+			return flashMsg{text: "Save preferences: " + err.Error(), err: true}
+		}
+		return nil
+	}
+}
+
+// rememberBoardStatuses records the status selection for a board; an empty
+// selection (all open statuses) forgets the board.
+func (m *Model) rememberBoardStatuses(boardID int, statusIDs []int) {
+	if len(statusIDs) == 0 {
+		delete(m.prefs.BoardStatuses, boardID)
+		return
+	}
+	if m.prefs.BoardStatuses == nil {
+		m.prefs.BoardStatuses = map[int][]int{}
+	}
+	m.prefs.BoardStatuses[boardID] = slices.Clone(statusIDs)
+}
+
 func (m *Model) applyTheme(isDark bool) {
 	m.styles = theme.New(isDark)
 	m.help.Styles = m.styles.Help
@@ -267,7 +300,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case statusesMsg:
-		m.picker.receiveStatuses(msg, m.list.view)
+		m.picker.receiveStatuses(msg, m.prefs.BoardStatuses[msg.boardID], m.list.view)
 		return m, nil
 
 	case tea.KeyPressMsg:

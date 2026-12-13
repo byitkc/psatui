@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image/color"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -634,6 +635,68 @@ func TestBoardStatusSelection(t *testing.T) {
 	h.key("esc")
 	if h.m.screen != scrList {
 		t.Errorf("esc from status picker: screen = %v, want list", h.m.screen)
+	}
+}
+
+func TestBoardStatusesRememberedAcrossRuns(t *testing.T) {
+	statuses := []model.BoardStatus{{ID: 11, Name: "New"}, {ID: 12, Name: "In Progress"}, {ID: 13, Name: "Waiting"}}
+	boards := []model.Named{{ID: 3, Name: "Help Desk"}, {ID: 4, Name: "Projects"}}
+
+	// First run: pick New + Waiting on Help Desk.
+	h := newHarness(t, false)
+	h.svc.boards, h.svc.statuses = boards, statuses
+	h.key("b")
+	h.key("enter")
+	h.key("j")
+	h.send(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	h.key("enter")
+	last := h.prefs.saved[len(h.prefs.saved)-1]
+	if got := last.BoardStatuses[3]; !slices.Equal(got, []int{11, 13}) {
+		t.Fatalf("saved board 3 statuses = %v, want [11 13] (prefs %+v)", got, last)
+	}
+
+	// Second run with the saved prefs: opening Help Desk restores the
+	// selection even though the list starts on My tickets.
+	h2 := newHarnessWithPrefs(t, false, last)
+	h2.svc.boards, h2.svc.statuses = boards, statuses
+	h2.key("b")
+	h2.key("enter")
+	h2.requireView("[x] New", "[ ] In Progress", "[x] Waiting")
+
+	// Another board without a saved selection starts with everything.
+	h2.key("esc")
+	h2.key("b")
+	h2.key("j")
+	h2.key("enter")
+	h2.requireView("Open statuses on Projects", "[x] New", "[x] In Progress", "[x] Waiting")
+
+	// Selecting all on Help Desk forgets it, keeping the note order setting.
+	h2.key("esc")
+	h2.key("b")
+	h2.key("enter")
+	h2.key("a")
+	h2.key("enter")
+	last = h2.prefs.saved[len(h2.prefs.saved)-1]
+	if _, ok := last.BoardStatuses[3]; ok {
+		t.Errorf("all statuses still remembered: %+v", last.BoardStatuses)
+	}
+	if got := h2.svc.lastCall(); got != "board:3" {
+		t.Errorf("last call = %q, want board:3", got)
+	}
+}
+
+func TestRememberedStatusesThatNoLongerExist(t *testing.T) {
+	h := newHarnessWithPrefs(t, false, state.Prefs{NotesNewestFirst: true, BoardStatuses: map[int][]int{3: {99}}})
+	h.svc.boards = []model.Named{{ID: 3, Name: "Help Desk"}}
+	h.svc.statuses = []model.BoardStatus{{ID: 11, Name: "New"}, {ID: 13, Name: "Waiting"}}
+	h.key("b")
+	h.key("enter")
+	h.requireView("[x] New", "[x] Waiting")
+
+	h.key("enter")
+	last := h.prefs.saved[len(h.prefs.saved)-1]
+	if !last.NotesNewestFirst {
+		t.Errorf("saving board statuses reset the note order: %+v", last)
 	}
 }
 

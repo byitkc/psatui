@@ -65,15 +65,24 @@ func TestPrefsRoundTrip(t *testing.T) {
 	if err != nil || got.NotesNewestFirst {
 		t.Fatalf("missing file: got %+v, %v", got, err)
 	}
-	if err := pf.Save(Prefs{NotesNewestFirst: true}); err != nil {
+	want := Prefs{NotesNewestFirst: true, BoardStatuses: map[int][]int{3: {11, 13}, 27: {5}}}
+	if err := pf.Save(want); err != nil {
 		t.Fatal(err)
 	}
 	got, err = pf.Load()
-	if err != nil || !got.NotesNewestFirst {
-		t.Errorf("after save: got %+v, %v", got, err)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("after save: got %+v, %v; want %+v", got, err, want)
 	}
 
+	// A prefs file from before board statuses existed still loads.
 	path, _ := paths.StateFile(prefsFile)
+	if err := os.WriteFile(path, []byte(`{"notes_newest_first": true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := pf.Load(); err != nil || !got.NotesNewestFirst || got.BoardStatuses != nil {
+		t.Errorf("old file: got %+v, %v", got, err)
+	}
+
 	if err := os.WriteFile(path, []byte("{bad"), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -83,10 +83,11 @@ func (p *pickerModel) receiveBoards(msg boardsMsg) {
 	p.setItems(names, views)
 }
 
-// receiveStatuses fills the status picker. When current is a view of the same
-// board with a status selection, that selection is restored; otherwise every
-// open status starts selected.
-func (p *pickerModel) receiveStatuses(msg statusesMsg, current state.View) {
+// receiveStatuses fills the status picker. The selection comes from, in order:
+// the board's remembered statuses (saved), the current view when it shows the
+// same board, else every open status. Remembered statuses that no longer exist
+// are ignored; if none remain, every open status is selected.
+func (p *pickerModel) receiveStatuses(msg statusesMsg, saved []int, current state.View) {
 	if p.kind != pickStatus || msg.boardID != p.board.BoardID {
 		return
 	}
@@ -97,9 +98,19 @@ func (p *pickerModel) receiveStatuses(msg statusesMsg, current state.View) {
 	}
 	p.statuses = msg.statuses
 	p.selected = make([]bool, len(msg.statuses))
-	restore := current.Kind == state.ViewBoard && current.BoardID == p.board.BoardID && len(current.StatusIDs) > 0
+	want := saved
+	if len(want) == 0 && current.Kind == state.ViewBoard && current.BoardID == p.board.BoardID {
+		want = current.StatusIDs
+	}
+	anySelected := false
 	for i, st := range msg.statuses {
-		p.selected[i] = !restore || slices.Contains(current.StatusIDs, st.ID)
+		p.selected[i] = slices.Contains(want, st.ID)
+		anySelected = anySelected || p.selected[i]
+	}
+	if !anySelected {
+		for i := range p.selected {
+			p.selected[i] = true
+		}
 	}
 	p.refreshStatusRows()
 	p.table.SetCursor(0)
@@ -274,7 +285,8 @@ func (m *Model) updateStatusPicker(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.setFlash("Select at least one status", true)
 			return m, nil
 		}
-		return m, m.showView(v)
+		m.rememberBoardStatuses(v.BoardID, v.StatusIDs)
+		return m, tea.Batch(m.showView(v), m.savePrefs())
 	}
 	var cmd tea.Cmd
 	p.table, cmd = p.table.Update(k)
