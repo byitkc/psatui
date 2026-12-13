@@ -65,6 +65,8 @@ type Deps struct {
 	// Prefs are the saved preferences at startup; PrefsStore saves changes.
 	Prefs      state.Prefs
 	PrefsStore PrefsStore
+	// OpenTicket, when non-zero, is opened once connected (psatui -t N).
+	OpenTicket int
 }
 
 type screen int
@@ -263,7 +265,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setFlash("Connected and saved credentials", false)
 		}
 		m.layout()
-		return m, tea.Batch(m.loadFilters(), m.loadList())
+		cmds := []tea.Cmd{m.loadFilters(), m.loadList()}
+		if id := m.d.OpenTicket; id > 0 {
+			// The list loads behind it, so esc returns to My tickets.
+			m.d.OpenTicket = 0
+			cmds = append(cmds, m.openDetail(id))
+		}
+		return m, tea.Batch(cmds...)
 
 	case connectFailedMsg:
 		m.screen = scrSetup
