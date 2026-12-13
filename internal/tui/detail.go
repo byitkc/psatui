@@ -129,24 +129,57 @@ func renderTicket(t model.Ticket, notes []model.Note, st theme.Styles, width int
 		b.WriteString(wrap.Render(line) + "\n")
 	}
 
-	if len(notes) == 0 {
-		b.WriteString("\n" + st.Muted.Render("No notes or time entries.") + "\n")
+	desc := descriptionIndex(notes)
+	if desc >= 0 {
+		n := notes[desc]
+		head := st.Heading.Render("Description · " + n.Author() + " · " + formatTime(n.When()))
+		b.WriteString("\n" + st.Box.Width(width).Render(head+"\n"+noteText(n, st)) + "\n")
+	}
+
+	if len(notes) == 0 || (desc >= 0 && len(notes) == 1) {
+		b.WriteString("\n" + st.Muted.Render("No other notes or time entries.") + "\n")
 		return b.String()
 	}
 	noteWrap := st.Note.Width(width)
-	for _, n := range notes {
+	for i, n := range notes {
+		if i == desc {
+			continue
+		}
 		head := n.Kind() + " · " + n.Author() + " · " + formatTime(n.When())
 		if n.IsTimeEntry() && n.TimeEnd != "" {
 			head += " – " + formatTime(n.TimeEnd)
 		}
 		b.WriteString("\n" + st.Heading.Render("── "+head+" ──") + "\n")
-		text := strings.TrimSpace(strings.ReplaceAll(n.Text, "\r\n", "\n"))
-		if text == "" {
-			text = st.Muted.Render("(no text)")
-		}
-		b.WriteString(noteWrap.Render(text) + "\n")
+		b.WriteString(noteWrap.Render(noteText(n, st)) + "\n")
 	}
 	return b.String()
+}
+
+// descriptionIndex returns the index of the ticket's description: the
+// earliest note flagged as part of the detail description, else the earliest
+// discussion note. Time entries never count. -1 when there is none.
+func descriptionIndex(notes []model.Note) int {
+	first := -1
+	for i, n := range notes {
+		if n.IsTimeEntry() || n.InternalAnalysisFlag || n.ResolutionFlag {
+			continue
+		}
+		if n.DetailDescriptionFlag {
+			return i
+		}
+		if first < 0 {
+			first = i
+		}
+	}
+	return first
+}
+
+func noteText(n model.Note, st theme.Styles) string {
+	text := strings.TrimSpace(strings.ReplaceAll(n.Text, "\r\n", "\n"))
+	if text == "" {
+		return st.Muted.Render("(no text)")
+	}
+	return text
 }
 
 func nonEmpty(ss ...string) []string {
