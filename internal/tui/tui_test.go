@@ -538,6 +538,58 @@ func TestSearch(t *testing.T) {
 	h.requireView("Search: printer", "1001")
 }
 
+func TestOpenTicketByNumber(t *testing.T) {
+	h := newHarness(t, false)
+	h.requireView("# open ticket #")
+
+	// Opens a ticket that is not in the current list.
+	h.svc.tickets = append(h.svc.tickets, model.Ticket{ID: 642539, Summary: "Random SID allowed to Send As"})
+	h.key("#")
+	if h.m.screen != scrPrompt {
+		t.Fatalf("#: screen = %v, want prompt", h.m.screen)
+	}
+	h.requireView("Open ticket")
+	h.typeText("#642539")
+	h.key("enter")
+	if h.m.screen != scrDetail || h.svc.lastCall() != "notes:642539" {
+		t.Fatalf("screen = %v, last call = %q; want detail for 642539", h.m.screen, h.svc.lastCall())
+	}
+	h.requireView("Ticket #642539", "Random SID allowed to Send As")
+	h.key("esc")
+	if h.m.screen != scrList {
+		t.Errorf("esc from detail: screen = %v, want list", h.m.screen)
+	}
+
+	// Not a number: stays in the prompt with a message.
+	h.key("#")
+	h.typeText("abc")
+	h.key("enter")
+	if h.m.screen != scrPrompt {
+		t.Errorf("invalid number left the prompt: screen = %v", h.m.screen)
+	}
+	h.requireView("Enter a ticket number")
+	h.key("esc")
+
+	// A number PSA does not have shows the detail error state.
+	h.key("#")
+	h.typeText("999")
+	h.key("enter")
+	h.requireView("Could not load ticket #999")
+}
+
+func TestParseTicketNumber(t *testing.T) {
+	for in, want := range map[string]int{"1234": 1234, "#1234": 1234, " 42 ": 42} {
+		if got, ok := parseTicketNumber(in); !ok || got != want {
+			t.Errorf("parseTicketNumber(%q) = %d, %v", in, got, ok)
+		}
+	}
+	for _, in := range []string{"", "#", "abc", "0", "-5", "12a"} {
+		if _, ok := parseTicketNumber(in); ok {
+			t.Errorf("parseTicketNumber(%q) accepted", in)
+		}
+	}
+}
+
 func TestSearchPromptEscapeCancels(t *testing.T) {
 	h := newHarness(t, false)
 	h.key("/")

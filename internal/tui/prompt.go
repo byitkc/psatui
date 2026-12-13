@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -15,7 +16,14 @@ type promptKind int
 const (
 	promptSearch promptKind = iota
 	promptSaveFilter
+	promptOpenTicket
 )
+
+// parseTicketNumber accepts "1234" or "#1234".
+func parseTicketNumber(s string) (int, bool) {
+	n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(s), "#"))
+	return n, err == nil && n > 0
+}
 
 // promptModel is a one-line text prompt (search, filter name).
 type promptModel struct {
@@ -41,6 +49,9 @@ func (m *Model) openPrompt(kind promptKind, value string) tea.Cmd {
 	case promptSaveFilter:
 		p.title = "Save filter: " + m.list.view.Title()
 		p.input.Placeholder = "filter name"
+	case promptOpenTicket:
+		p.title = "Open ticket"
+		p.input.Placeholder = "ticket number"
 	}
 	m.prompt = p
 	m.previous = m.screen
@@ -68,6 +79,14 @@ func (m *Model) updatePrompt(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.screen = m.previous
 				m.setFlash("Saved filter "+value, false)
 				return m, m.saveFilters()
+			case promptOpenTicket:
+				id, ok := parseTicketNumber(value)
+				if !ok {
+					m.setFlash("Enter a ticket number, e.g. 642539", true)
+					return m, nil
+				}
+				m.flash = ""
+				return m, m.openDetail(id)
 			}
 		}
 	}

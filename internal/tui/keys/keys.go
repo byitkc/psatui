@@ -26,6 +26,7 @@ type KeyMap struct {
 	ToggleAll    key.Binding
 	EditStatuses key.Binding
 	ToggleClosed key.Binding
+	OpenTicket   key.Binding
 	Up           key.Binding
 	Down         key.Binding
 }
@@ -53,6 +54,7 @@ func Default() KeyMap {
 		ToggleAll:    key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "all/none")),
 		EditStatuses: key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "board statuses")),
 		ToggleClosed: key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "open/closed")),
+		OpenTicket:   key.NewBinding(key.WithKeys("#"), key.WithHelp("#", "open ticket #")),
 		Up:           key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
 		Down:         key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
 	}
@@ -77,11 +79,11 @@ func (k KeyMap) ListHelp(boardView bool) Help {
 	if boardView {
 		short = append(short, k.EditStatuses, k.ToggleClosed)
 	}
-	short = append(short, k.Search, k.Boards, k.Mine, k.Refresh, k.Help, k.Quit)
+	short = append(short, k.OpenTicket, k.Search, k.Boards, k.Mine, k.Refresh, k.Help, k.Quit)
 	return Help{
 		Short: short,
 		Full: [][]key.Binding{
-			{k.Up, k.Down, k.Select, k.Refresh},
+			{k.Up, k.Down, k.Select, k.OpenTicket, k.Refresh},
 			{k.Mine, k.Boards, k.EditStatuses, k.ToggleClosed, k.Search},
 			{k.Filters, k.SaveFilter},
 			{k.Open, k.Copy, k.ClearCache},
