@@ -38,7 +38,8 @@
 - [ ] Change resources
 - [ ] Log time entry
 - [ ] Running timer tied to a ticket
-- [ ] Create ticket with board-dependent type/subtype/item/status dropdowns
+- [ ] Create ticket with board-dependent type/subtype/item/status dropdowns (Huh form)
+- [ ] (Optional, after ticket creation works) YAML-defined ticket templates: custom Huh questions per template, selected by title
 
 ## Phase 3: Extras
 
