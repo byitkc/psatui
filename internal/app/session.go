@@ -89,6 +89,51 @@ func (s *Session) OpenBoardStatuses(ctx context.Context, boardID int) ([]model.B
 	return OpenStatuses(all), nil
 }
 
+// ClosedBoardStatuses returns a board's active closed statuses in board order
+// (cached).
+func (s *Session) ClosedBoardStatuses(ctx context.Context, boardID int) ([]model.BoardStatus, error) {
+	all, err := s.lookups.BoardStatuses(ctx, boardID)
+	if err != nil {
+		return nil, err
+	}
+	closed := make([]model.BoardStatus, 0, len(all))
+	for _, st := range all {
+		if st.ClosedStatus {
+			closed = append(closed, st)
+		}
+	}
+	return closed, nil
+}
+
+// CloseTicket adds a resolution time entry for the current member and then
+// sets the closed status. It first re-reads the ticket and returns
+// psa.ErrTicketChanged if it was updated since r.LastUpdated. If the status
+// change fails after the time entry was added, it returns
+// *psa.PartialCloseError.
+func (s *Session) CloseTicket(ctx context.Context, r psa.CloseTicketRequest) error {
+	current, err := s.client.Ticket(ctx, r.TicketID)
+	if err != nil {
+		return fmt.Errorf("re-read ticket: %w", err)
+	}
+	if current.Info.LastUpdated != r.LastUpdated {
+		return psa.ErrTicketChanged
+	}
+	entryID, err := s.client.AddResolutionTimeEntry(ctx, psa.ResolutionTimeEntry{
+		TicketID: r.TicketID,
+		MemberID: s.me.ID,
+		Start:    r.Start,
+		End:      r.End,
+		Notes:    r.Notes,
+	})
+	if err != nil {
+		return fmt.Errorf("add time entry: %w", err)
+	}
+	if err := s.client.SetTicketStatus(ctx, r.TicketID, r.StatusID); err != nil {
+		return &psa.PartialCloseError{TimeEntryID: entryID, Err: err}
+	}
+	return nil
+}
+
 // OpenStatuses drops closed statuses.
 func OpenStatuses(all []model.BoardStatus) []model.BoardStatus {
 	open := make([]model.BoardStatus, 0, len(all))
