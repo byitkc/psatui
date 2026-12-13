@@ -108,12 +108,6 @@ func renderTicket(t model.Ticket, notes []model.Note, newestFirst bool, st theme
 	}
 	b.WriteString("\n")
 
-	field := func(label, value string) string {
-		if value == "" {
-			value = "—"
-		}
-		return st.Label.Render(label+": ") + value
-	}
 	classification := strings.Join(nonEmpty(refLabel(t.Type), refLabel(t.SubType), refLabel(t.Item)), " / ")
 	entered := formatTime(t.Info.DateEntered)
 	if t.Info.EnteredBy != "" {
@@ -123,15 +117,13 @@ func renderTicket(t model.Ticket, notes []model.Note, newestFirst bool, st theme
 	if t.Info.UpdatedBy != "" {
 		updated += " by " + t.Info.UpdatedBy
 	}
-	for _, line := range []string{
-		field("Board", t.Board.Label()) + "   " + field("Status", t.Status.Label()) + "   " + field("Priority", t.Priority.Label()),
-		field("Company", t.Company.Label()) + "   " + field("Contact", t.ContactName),
-		field("Owner", refLabel(t.Owner)) + "   " + field("Resources", t.Resources),
-		field("Type", classification),
-		field("Entered", entered) + "   " + field("Updated", updated),
-	} {
-		b.WriteString(wrap.Render(line) + "\n")
-	}
+	b.WriteString(renderFields([][2]ticketField{
+		{{"Board", t.Board.Label()}, {"Status", t.Status.Label()}},
+		{{"Priority", t.Priority.Label()}, {"Type", classification}},
+		{{"Company", t.Company.Label()}, {"Contact", t.ContactName}},
+		{{"Owner", refLabel(t.Owner)}, {"Resources", t.Resources}},
+		{{"Entered", entered}, {"Updated", updated}},
+	}, st, width))
 
 	desc := descriptionIndex(notes)
 	if desc >= 0 {
@@ -194,6 +186,66 @@ func noteText(n model.Note, st theme.Styles) string {
 		return st.Muted.Render("(no text)")
 	}
 	return text
+}
+
+type ticketField struct{ label, value string }
+
+const (
+	fieldLabelGap  = 2 // between a label and its value
+	fieldColumnGap = 4 // between the two field columns
+)
+
+// renderFields lays out label/value pairs as an aligned two-column grid. When
+// the grid does not fit width, it falls back to one field per line.
+func renderFields(rows [][2]ticketField, st theme.Styles, width int) string {
+	var labelW, valueW [2]int
+	for _, row := range rows {
+		for c, f := range row {
+			labelW[c] = max(labelW[c], lipgloss.Width(f.label))
+			valueW[c] = max(valueW[c], lipgloss.Width(orDash(f.value)))
+		}
+	}
+	gridW := labelW[0] + fieldLabelGap + valueW[0] + fieldColumnGap + labelW[1] + fieldLabelGap + valueW[1]
+
+	cell := func(f ticketField, lw, vw int) string {
+		label := st.Label.Render(padRight(f.label, lw+fieldLabelGap))
+		return label + padRight(orDash(f.value), vw)
+	}
+
+	var b strings.Builder
+	if gridW <= width {
+		for _, row := range rows {
+			line := cell(row[0], labelW[0], valueW[0]) + strings.Repeat(" ", fieldColumnGap) + cell(row[1], labelW[1], 0)
+			b.WriteString(strings.TrimRight(line, " ") + "\n")
+		}
+		return b.String()
+	}
+
+	lw := max(labelW[0], labelW[1])
+	valueWidth := max(width-lw-fieldLabelGap, 10)
+	indent := strings.Repeat(" ", lw+fieldLabelGap)
+	for _, row := range rows {
+		for _, f := range row {
+			wrapped := lipgloss.NewStyle().Width(valueWidth).Render(orDash(f.value))
+			lines := strings.Split(wrapped, "\n")
+			b.WriteString(st.Label.Render(padRight(f.label, lw+fieldLabelGap)) + strings.TrimRight(lines[0], " ") + "\n")
+			for _, l := range lines[1:] {
+				b.WriteString(indent + strings.TrimRight(l, " ") + "\n")
+			}
+		}
+	}
+	return b.String()
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "—"
+	}
+	return s
+}
+
+func padRight(s string, w int) string {
+	return s + strings.Repeat(" ", max(w-lipgloss.Width(s), 0))
 }
 
 func nonEmpty(ss ...string) []string {
