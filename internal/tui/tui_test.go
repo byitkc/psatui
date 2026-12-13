@@ -616,9 +616,20 @@ func TestBoardStatusSelection(t *testing.T) {
 	}
 	h.requireView("Board: Help Desk · New, Waiting")
 
-	// Reopening the same board restores the selection.
+	// Reopening the board applies the remembered selection without asking.
+	h.key("m")
 	h.key("b")
 	h.key("enter")
+	if got := h.svc.lastCall(); got != "board:3:status=11,13" || h.m.screen != scrList {
+		t.Fatalf("reopen: last call = %q, screen = %v; want remembered statuses applied", got, h.m.screen)
+	}
+	h.requireView("Board: Help Desk · New, Waiting")
+
+	// e opens the picker on the current selection.
+	h.key("e")
+	if h.m.screen != scrPicker {
+		t.Fatalf("e: screen = %v, want picker", h.m.screen)
+	}
 	h.requireView("[x] New", "[ ] In Progress", "[x] Waiting")
 
 	// None selected is refused; esc returns to the list.
@@ -655,34 +666,49 @@ func TestBoardStatusesRememberedAcrossRuns(t *testing.T) {
 		t.Fatalf("saved board 3 statuses = %v, want [11 13] (prefs %+v)", got, last)
 	}
 
-	// Second run with the saved prefs: opening Help Desk restores the
-	// selection even though the list starts on My tickets.
+	// Second run with the saved prefs: opening Help Desk goes straight to its
+	// tickets with the remembered statuses.
 	h2 := newHarnessWithPrefs(t, false, last)
 	h2.svc.boards, h2.svc.statuses = boards, statuses
 	h2.key("b")
 	h2.key("enter")
-	h2.requireView("[x] New", "[ ] In Progress", "[x] Waiting")
+	if got := h2.svc.lastCall(); got != "board:3:status=11,13" || h2.m.screen != scrList {
+		t.Fatalf("second run: last call = %q, screen = %v", got, h2.m.screen)
+	}
 
-	// Another board without a saved selection starts with everything.
-	h2.key("esc")
+	// Another board without a saved selection asks, starting with everything.
 	h2.key("b")
 	h2.key("j")
 	h2.key("enter")
 	h2.requireView("Open statuses on Projects", "[x] New", "[x] In Progress", "[x] Waiting")
-
-	// Selecting all on Help Desk forgets it, keeping the note order setting.
 	h2.key("esc")
+
+	// Choosing all statuses on Help Desk is remembered as "all" (empty list),
+	// and the next open applies it without asking.
 	h2.key("b")
 	h2.key("enter")
+	h2.key("e")
 	h2.key("a")
 	h2.key("enter")
 	last = h2.prefs.saved[len(h2.prefs.saved)-1]
-	if _, ok := last.BoardStatuses[3]; ok {
-		t.Errorf("all statuses still remembered: %+v", last.BoardStatuses)
+	if got, ok := last.BoardStatuses[3]; !ok || len(got) != 0 {
+		t.Fatalf("all statuses: remembered = %v, %v; want empty list", got, ok)
 	}
-	if got := h2.svc.lastCall(); got != "board:3" {
-		t.Errorf("last call = %q, want board:3", got)
+	h2.key("m")
+	h2.key("b")
+	h2.key("enter")
+	if got := h2.svc.lastCall(); got != "board:3" || h2.m.screen != scrList {
+		t.Errorf("all statuses reopen: last call = %q, screen = %v", got, h2.m.screen)
 	}
+}
+
+func TestEditStatusesOutsideBoardView(t *testing.T) {
+	h := newHarness(t, false)
+	h.key("e")
+	if h.m.screen != scrList {
+		t.Errorf("e on My tickets opened screen %v", h.m.screen)
+	}
+	h.requireView("Statuses can be changed on a board view")
 }
 
 func TestRememberedStatusesThatNoLongerExist(t *testing.T) {

@@ -4,7 +4,6 @@ package tui
 import (
 	"context"
 	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -216,17 +215,14 @@ func (m *Model) savePrefs() tea.Cmd {
 	}
 }
 
-// rememberBoardStatuses records the status selection for a board; an empty
-// selection (all open statuses) forgets the board.
+// rememberBoardStatuses records the status selection for a board. An empty
+// selection (all open statuses) is stored as an empty list so the board stays
+// remembered.
 func (m *Model) rememberBoardStatuses(boardID int, statusIDs []int) {
-	if len(statusIDs) == 0 {
-		delete(m.prefs.BoardStatuses, boardID)
-		return
-	}
 	if m.prefs.BoardStatuses == nil {
 		m.prefs.BoardStatuses = map[int][]int{}
 	}
-	m.prefs.BoardStatuses[boardID] = slices.Clone(statusIDs)
+	m.prefs.BoardStatuses[boardID] = append([]int{}, statusIDs...)
 }
 
 func (m *Model) applyTheme(isDark bool) {
@@ -300,7 +296,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case statusesMsg:
-		m.picker.receiveStatuses(msg, m.prefs.BoardStatuses[msg.boardID], m.list.view)
+		saved, remembered := m.prefs.BoardStatuses[msg.boardID]
+		if m.picker.receiveStatuses(msg, saved, remembered, m.list.view) {
+			if v, ok := m.picker.statusView(); ok {
+				return m, m.showView(v)
+			}
+		}
 		return m, nil
 
 	case tea.KeyPressMsg:
