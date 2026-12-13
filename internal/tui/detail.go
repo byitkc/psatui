@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/byitkc/psatui/internal/psa/model"
+	"github.com/byitkc/psatui/internal/state"
 	"github.com/byitkc/psatui/internal/tui/theme"
 )
 
@@ -23,6 +24,9 @@ type detailModel struct {
 	err     error
 	seq     int
 	vp      viewport.Model
+	// newestFirst orders the timeline newest first; it carries over when
+	// opening another ticket.
+	newestFirst bool
 }
 
 type detailMsg struct {
@@ -61,7 +65,7 @@ func (d *detailModel) render(st theme.Styles, width int) {
 		return
 	}
 	offset := d.vp.YOffset()
-	d.vp.SetContent(renderTicket(*d.ticket, d.notes, st, max(width, 20)))
+	d.vp.SetContent(renderTicket(*d.ticket, d.notes, d.newestFirst, st, max(width, 20)))
 	d.vp.SetYOffset(offset)
 }
 
@@ -94,7 +98,7 @@ func refLabel(r *model.Ref) string {
 	return r.Label()
 }
 
-func renderTicket(t model.Ticket, notes []model.Note, st theme.Styles, width int) string {
+func renderTicket(t model.Ticket, notes []model.Note, newestFirst bool, st theme.Styles, width int) string {
 	var b strings.Builder
 	wrap := lipgloss.NewStyle().Width(width)
 
@@ -140,11 +144,21 @@ func renderTicket(t model.Ticket, notes []model.Note, st theme.Styles, width int
 		b.WriteString("\n" + st.Muted.Render("No other notes or time entries.") + "\n")
 		return b.String()
 	}
+	order := "oldest first"
+	if newestFirst {
+		order = "newest first"
+	}
+	b.WriteString("\n" + st.Muted.Render("Notes and time entries · "+order+" (t to toggle)") + "\n")
 	noteWrap := st.Note.Width(width)
-	for i, n := range notes {
+	for k := range notes {
+		i := k
+		if newestFirst {
+			i = len(notes) - 1 - k
+		}
 		if i == desc {
 			continue
 		}
+		n := notes[i]
 		head := n.Kind() + " · " + n.Author() + " · " + formatTime(n.When())
 		if n.IsTimeEntry() && n.TimeEnd != "" {
 			head += " – " + formatTime(n.TimeEnd)
@@ -194,12 +208,24 @@ func nonEmpty(ss ...string) []string {
 
 func (m *Model) openDetail(id int) tea.Cmd {
 	if m.detail.id != id {
+		newestFirst := m.detail.newestFirst
 		m.detail = newDetailModel()
 		m.detail.id = id
+		m.detail.newestFirst = newestFirst
 		m.layout()
 	}
 	m.screen = scrDetail
 	return m.loadDetail()
+}
+
+func (m *Model) savePrefs() tea.Cmd {
+	store, p := m.d.PrefsStore, state.Prefs{NotesNewestFirst: m.detail.newestFirst}
+	return func() tea.Msg {
+		if err := store.Save(p); err != nil {
+			return flashMsg{text: "Save preferences: " + err.Error(), err: true}
+		}
+		return nil
+	}
 }
 
 func (m *Model) loadDetail() tea.Cmd {
@@ -227,6 +253,11 @@ func (m *Model) updateDetail(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case key.Matches(k, m.keys.Refresh):
 			return m, m.loadDetail()
+		case key.Matches(k, m.keys.SortNotes):
+			m.detail.newestFirst = !m.detail.newestFirst
+			m.detail.render(m.styles, m.width)
+			m.detail.vp.GotoTop()
+			return m, m.savePrefs()
 		case key.Matches(k, m.keys.Open):
 			return m, m.openInBrowser(m.detail.id)
 		case key.Matches(k, m.keys.Copy):

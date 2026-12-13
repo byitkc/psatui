@@ -88,6 +88,13 @@ func (f *fakeService) lastCall() string {
 	return f.calls[len(f.calls)-1]
 }
 
+type fakePrefs struct{ saved []state.Prefs }
+
+func (f *fakePrefs) Save(p state.Prefs) error {
+	f.saved = append(f.saved, p)
+	return nil
+}
+
 type fakeFilters struct {
 	saved [][]state.Filter
 	load  []state.Filter
@@ -118,6 +125,7 @@ type harness struct {
 	m       *Model
 	svc     *fakeService
 	filters *fakeFilters
+	prefs   *fakePrefs
 	opened  []string
 	saved   []config.Config
 	connErr error
@@ -126,8 +134,15 @@ type harness struct {
 
 func newHarness(t *testing.T, needsSetup bool) *harness {
 	t.Helper()
-	h := &harness{t: t, svc: &fakeService{tickets: sampleTickets}, filters: &fakeFilters{}}
+	return newHarnessWithPrefs(t, needsSetup, state.Prefs{})
+}
+
+func newHarnessWithPrefs(t *testing.T, needsSetup bool, prefs state.Prefs) *harness {
+	t.Helper()
+	h := &harness{t: t, svc: &fakeService{tickets: sampleTickets}, filters: &fakeFilters{}, prefs: &fakePrefs{}}
 	d := Deps{
+		Prefs:      prefs,
+		PrefsStore: h.prefs,
 		Ctx:        context.Background(),
 		Config:     testCfg,
 		PrivateKey: "priv",
@@ -363,6 +378,67 @@ func TestDescriptionBoxedAtTop(t *testing.T) {
 			t.Errorf("line %d is %d wide (window 120): %q", i, w, line)
 		}
 	}
+}
+
+func TestToggleNoteOrder(t *testing.T) {
+	h := newHarness(t, false)
+	h.svc.notes = []model.Note{
+		{Text: "Opening description.", DetailDescriptionFlag: true, Info: model.Info{DateEntered: "2026-12-02T09:00:00Z"}},
+		{Text: "First entry.", TimeStart: "2026-12-02T10:00:00Z"},
+		{Text: "Second entry.", Info: model.Info{DateEntered: "2026-12-02T11:00:00Z"}},
+		{Text: "Third entry.", TimeStart: "2026-12-02T12:00:00Z"},
+	}
+	h.key("enter")
+
+	order := func() []int {
+		v := h.view()
+		return []int{
+			strings.Index(v, "Opening description."),
+			strings.Index(v, "First entry."),
+			strings.Index(v, "Second entry."),
+			strings.Index(v, "Third entry."),
+		}
+	}
+	o := order()
+	if !(o[0] < o[1] && o[1] < o[2] && o[2] < o[3]) {
+		t.Fatalf("default not oldest first: %v\n%s", o, h.view())
+	}
+	h.requireView("oldest first")
+
+	h.key("t")
+	o = order()
+	if !(o[0] < o[3] && o[3] < o[2] && o[2] < o[1]) {
+		t.Fatalf("after toggle not newest first (description stays on top): %v\n%s", o, h.view())
+	}
+	h.requireView("newest first")
+
+	// The choice carries over to the next ticket.
+	h.key("esc")
+	h.key("j")
+	h.key("enter")
+	h.requireView("Ticket #1002", "newest first")
+
+	h.key("t")
+	h.requireView("oldest first")
+
+	// Each toggle is saved.
+	if got := h.prefs.saved; len(got) != 2 || !got[0].NotesNewestFirst || got[1].NotesNewestFirst {
+		t.Errorf("saved prefs = %+v, want [newest, oldest]", got)
+	}
+}
+
+func TestSavedNoteOrderAppliesAtStartup(t *testing.T) {
+	h := newHarnessWithPrefs(t, false, state.Prefs{NotesNewestFirst: true})
+	h.svc.notes = []model.Note{
+		{Text: "Older.", TimeStart: "2026-12-02T10:00:00Z"},
+		{Text: "Newer.", TimeStart: "2026-12-02T12:00:00Z"},
+	}
+	h.key("enter")
+	v := h.view()
+	if !(strings.Index(v, "Newer.") < strings.Index(v, "Older.")) {
+		t.Errorf("saved newest-first preference not applied:\n%s", v)
+	}
+	h.requireView("newest first")
 }
 
 func TestDescriptionIndex(t *testing.T) {
