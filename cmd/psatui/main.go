@@ -88,10 +88,17 @@ func runTUI(stderr io.Writer) int {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	prefs, err := state.PrefsFile{}.Load()
+	if err != nil {
+		log.Warn("preferences unavailable, using defaults", slog.Any("error", err))
+	}
+
 	d := tui.Deps{
-		Ctx:     ctx,
-		Filters: state.Filters{},
-		OpenURL: browser.Open,
+		Ctx:        ctx,
+		Filters:    state.Filters{},
+		OpenURL:    browser.Open,
+		Prefs:      prefs,
+		PrefsStore: state.PrefsFile{},
 		Connect: func(ctx context.Context, cfg config.Config, privateKey string) (tui.Service, error) {
 			s, err := app.Connect(ctx, cfg, privateKey, log)
 			if err != nil {

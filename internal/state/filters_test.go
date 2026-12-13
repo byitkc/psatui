@@ -56,6 +56,31 @@ func TestFiltersCorruptFileIsAnError(t *testing.T) {
 	}
 }
 
+func TestPrefsRoundTrip(t *testing.T) {
+	useTempState(t)
+	var pf PrefsFile
+
+	got, err := pf.Load()
+	if err != nil || got.NotesNewestFirst {
+		t.Fatalf("missing file: got %+v, %v", got, err)
+	}
+	if err := pf.Save(Prefs{NotesNewestFirst: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = pf.Load()
+	if err != nil || !got.NotesNewestFirst {
+		t.Errorf("after save: got %+v, %v", got, err)
+	}
+
+	path, _ := paths.StateFile(prefsFile)
+	if err := os.WriteFile(path, []byte("{bad"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := pf.Load(); err == nil || got.NotesNewestFirst {
+		t.Errorf("corrupt file: got %+v, %v; want error and defaults", got, err)
+	}
+}
+
 func TestUpsertAndRemove(t *testing.T) {
 	fs := []Filter{{Name: "a"}, {Name: "b"}}
 	fs = Upsert(fs, Filter{Name: "a", View: View{Kind: ViewSearch, Query: "x"}})

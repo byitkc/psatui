@@ -21,6 +21,7 @@ type KeyMap struct {
 	Open         key.Binding
 	Copy         key.Binding
 	ClearCache   key.Binding
+	SortNotes    key.Binding
 	Up           key.Binding
 	Down         key.Binding
 }
@@ -43,6 +44,7 @@ func Default() KeyMap {
 		Open:         key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open in browser")),
 		Copy:         key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "copy link")),
 		ClearCache:   key.NewBinding(key.WithKeys("C"), key.WithHelp("C", "clear cache")),
+		SortNotes:    key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "toggle note order")),
 		Up:           key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
 		Down:         key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
 	}
@@ -77,10 +79,10 @@ func (k KeyMap) ListHelp() Help {
 // DetailHelp is the ticket detail's help.
 func (k KeyMap) DetailHelp() Help {
 	return Help{
-		Short: []key.Binding{k.Back, k.Refresh, k.Open, k.Copy, k.Help, k.Quit},
+		Short: []key.Binding{k.Back, k.SortNotes, k.Refresh, k.Open, k.Copy, k.Help, k.Quit},
 		Full: [][]key.Binding{
 			{k.Up, k.Down, k.Back},
-			{k.Refresh, k.Open, k.Copy},
+			{k.SortNotes, k.Refresh, k.Open, k.Copy},
 			{k.Help, k.Quit},
 		},
 	}

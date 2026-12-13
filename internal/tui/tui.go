@@ -40,6 +40,11 @@ type FilterStore interface {
 	Save([]state.Filter) error
 }
 
+// PrefsStore saves UI preferences (state.PrefsFile).
+type PrefsStore interface {
+	Save(state.Prefs) error
+}
+
 // Deps are the TUI's dependencies.
 type Deps struct {
 	// Ctx is cancelled when the program exits.
@@ -55,6 +60,9 @@ type Deps struct {
 	SaveCredentials func(cfg config.Config, privateKey string) error
 	Filters         FilterStore
 	OpenURL         func(url string) error
+	// Prefs are the saved preferences at startup; PrefsStore saves changes.
+	Prefs      state.Prefs
+	PrefsStore PrefsStore
 }
 
 type screen int
@@ -106,6 +114,7 @@ func New(d Deps) *Model {
 		list:   newListModel(state.View{Kind: state.ViewMine}),
 		detail: newDetailModel(),
 	}
+	m.detail.newestFirst = d.Prefs.NotesNewestFirst
 	m.applyTheme(true)
 	if d.NeedsSetup {
 		m.screen = scrSetup
