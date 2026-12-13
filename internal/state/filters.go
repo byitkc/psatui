@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/byitkc/psatui/internal/paths"
 )
@@ -26,14 +28,29 @@ type View struct {
 	Kind      ViewKind `json:"kind"`
 	BoardID   int      `json:"board_id,omitempty"`
 	BoardName string   `json:"board_name,omitempty"`
-	Query     string   `json:"query,omitempty"`
+	// StatusIDs limits a board view to these statuses; empty means all open
+	// statuses. StatusNames is kept for the title.
+	StatusIDs   []int    `json:"status_ids,omitempty"`
+	StatusNames []string `json:"status_names,omitempty"`
+	Query       string   `json:"query,omitempty"`
 }
+
+// maxStatusTitle is the longest status list shown in a title before it is
+// summarized as a count.
+const maxStatusTitle = 40
 
 // Title is a short human description of the view.
 func (v View) Title() string {
 	switch v.Kind {
 	case ViewBoard:
-		return "Board: " + v.BoardName
+		title := "Board: " + v.BoardName
+		if names := strings.Join(v.StatusNames, ", "); names != "" {
+			if len(names) > maxStatusTitle {
+				names = strconv.Itoa(len(v.StatusNames)) + " statuses"
+			}
+			title += " · " + names
+		}
+		return title
 	case ViewSearch:
 		return "Search: " + v.Query
 	default:

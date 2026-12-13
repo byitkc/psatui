@@ -1,6 +1,18 @@
 package app
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/byitkc/psatui/internal/psa/model"
+)
+
+func TestOpenStatuses(t *testing.T) {
+	all := []model.BoardStatus{{ID: 1, Name: "New"}, {ID: 2, Name: "Closed", ClosedStatus: true}, {ID: 3, Name: "Waiting"}}
+	got := OpenStatuses(all)
+	if len(got) != 2 || got[0].ID != 1 || got[1].ID != 3 {
+		t.Errorf("OpenStatuses = %+v", got)
+	}
+}
 
 func TestTicketURL(t *testing.T) {
 	tests := []struct {
