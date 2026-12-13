@@ -315,12 +315,72 @@ func TestOpenDetailAndBack(t *testing.T) {
 	if h.svc.lastCall() != "notes:1001" {
 		t.Errorf("last call = %q", h.svc.lastCall())
 	}
-	h.requireView("Ticket #1001", "#1001 Printer offline on 2nd floor", "Help Desk", "Discussion · Pat User",
+	h.requireView("Ticket #1001", "#1001 Printer offline on 2nd floor", "Help Desk", "Description · Pat User",
 		"User reports the printer", "Time · Jane Doe", "Power cycled")
 
 	h.key("esc")
 	if h.m.screen != scrList {
 		t.Errorf("esc: screen = %v, want list", h.m.screen)
+	}
+}
+
+func TestDescriptionBoxedAtTop(t *testing.T) {
+	h := newHarness(t, false)
+	// Matches the real ordering problem: a time entry starts before the
+	// description was entered.
+	h.svc.notes = []model.Note{
+		{
+			Text: "Searched audit logs.", TimeStart: "2026-12-02T16:34:00Z", TimeEnd: "2026-12-02T17:02:00Z",
+			Member: &model.Ref{Name: "Brandon Young"},
+		},
+		{
+			Text: "There is an unresolved SID with Send As permission on multiple mailboxes.", DetailDescriptionFlag: true,
+			Member: &model.Ref{Name: "Brandon Young"}, Info: model.Info{DateEntered: "2026-12-02T17:01:00Z"},
+		},
+		{Text: "Tried to run the script.", TimeStart: "2026-12-02T17:02:00Z", Member: &model.Ref{Name: "Brandon Young"}},
+	}
+	h.key("enter")
+	v := h.view()
+
+	box := strings.Index(v, "╭")
+	desc := strings.Index(v, "Description · Brandon Young")
+	descText := strings.Index(v, "unresolved SID")
+	firstTime := strings.Index(v, "Searched audit logs")
+	if box < 0 || desc < 0 || descText < 0 || firstTime < 0 {
+		t.Fatalf("missing box, description, or time entry:\n%s", v)
+	}
+	if !(box < desc && desc < descText && descText < firstTime) {
+		t.Errorf("description box is not above the timeline:\n%s", v)
+	}
+	if strings.Count(v, "unresolved SID") != 1 {
+		t.Errorf("description repeated in the timeline:\n%s", v)
+	}
+	if strings.Contains(v, "── Discussion") {
+		t.Errorf("description still listed as a timeline discussion:\n%s", v)
+	}
+	for i, line := range strings.Split(v, "\n") {
+		if w := ansi.StringWidth(line); w > 120 {
+			t.Errorf("line %d is %d wide (window 120): %q", i, w, line)
+		}
+	}
+}
+
+func TestDescriptionIndex(t *testing.T) {
+	tests := []struct {
+		name  string
+		notes []model.Note
+		want  int
+	}{
+		{"none", nil, -1},
+		{"only time", []model.Note{{TimeStart: "x"}}, -1},
+		{"flagged wins over earlier discussion", []model.Note{{Text: "a"}, {Text: "b", DetailDescriptionFlag: true}}, 1},
+		{"first discussion fallback", []model.Note{{TimeStart: "x"}, {InternalAnalysisFlag: true}, {Text: "c"}, {Text: "d"}}, 2},
+		{"resolution never", []model.Note{{ResolutionFlag: true, DetailDescriptionFlag: true}}, -1},
+	}
+	for _, tt := range tests {
+		if got := descriptionIndex(tt.notes); got != tt.want {
+			t.Errorf("%s: got %d, want %d", tt.name, got, tt.want)
+		}
 	}
 }
 
