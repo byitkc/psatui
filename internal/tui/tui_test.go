@@ -577,6 +577,40 @@ func TestOpenTicketByNumber(t *testing.T) {
 	h.requireView("Could not load ticket #999")
 }
 
+func TestStartupTicketFlagOpensTicket(t *testing.T) {
+	h := &harness{t: t, svc: &fakeService{tickets: sampleTickets}, filters: &fakeFilters{}, prefs: &fakePrefs{}}
+	h.m = New(Deps{
+		Ctx:        context.Background(),
+		Config:     testCfg,
+		PrivateKey: "priv",
+		OpenTicket: 1002,
+		Connect: func(context.Context, config.Config, string) (Service, error) {
+			return h.svc, nil
+		},
+		SaveCredentials: func(config.Config, string) error { return nil },
+		Filters:         h.filters,
+		PrefsStore:      h.prefs,
+		OpenURL:         func(string) error { return nil },
+	})
+	h.send(tea.WindowSizeMsg{Width: 120, Height: 30})
+	h.exec(h.m.Init())
+
+	if h.m.screen != scrDetail {
+		t.Fatalf("screen = %v, want detail", h.m.screen)
+	}
+	h.requireView("Ticket #1002", "New laptop for Bob")
+	h.key("esc")
+	if h.m.screen != scrList {
+		t.Fatalf("esc: screen = %v, want list", h.m.screen)
+	}
+	h.requireView("My tickets", "Printer offline")
+
+	// It only happens once, not on later reconnects.
+	if h.m.d.OpenTicket != 0 {
+		t.Errorf("OpenTicket not cleared: %d", h.m.d.OpenTicket)
+	}
+}
+
 func TestParseTicketNumber(t *testing.T) {
 	for in, want := range map[string]int{"1234": 1234, "#1234": 1234, " 42 ": 42} {
 		if got, ok := parseTicketNumber(in); !ok || got != want {

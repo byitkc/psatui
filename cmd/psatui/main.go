@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -19,9 +21,12 @@ import (
 	"github.com/byitkc/psatui/internal/tui"
 )
 
-const usage = `Usage: psatui [command]
+const usage = `Usage: psatui [-t|--ticket NUMBER] [command]
 
 With no command, starts the terminal UI.
+
+Options:
+  -t, --ticket NUMBER   Start the terminal UI on this ticket
 
 Commands:
   cache clear   Delete cached PSA setup data (boards, statuses, members, ...)
@@ -36,10 +41,39 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
+// ticketFlag parses "-t N", "--ticket N", "-t=N", or "--ticket=N" as the only
+// arguments. isFlag reports whether args are a ticket flag at all.
+func ticketFlag(args []string) (id int, isFlag bool, err error) {
+	var value string
+	switch {
+	case len(args) == 2 && (args[0] == "-t" || args[0] == "--ticket"):
+		value = args[1]
+	case len(args) == 1 && (strings.HasPrefix(args[0], "-t=") || strings.HasPrefix(args[0], "--ticket=")):
+		_, value, _ = strings.Cut(args[0], "=")
+	case len(args) == 1 && (args[0] == "-t" || args[0] == "--ticket"):
+		return 0, true, errors.New(args[0] + " needs a ticket number")
+	default:
+		return 0, false, nil
+	}
+	id, err = strconv.Atoi(strings.TrimPrefix(value, "#"))
+	if err != nil || id <= 0 {
+		return 0, true, fmt.Errorf("invalid ticket number %q", value)
+	}
+	return id, true, nil
+}
+
 func run(args []string, stdout, stderr io.Writer) int {
+	if id, isFlag, err := ticketFlag(args); isFlag {
+		if err != nil {
+			fmt.Fprintln(stderr, "psatui:", err)
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
+		return runTUI(stderr, id)
+	}
 	switch {
 	case len(args) == 0:
-		return runTUI(stderr)
+		return runTUI(stderr, 0)
 	case len(args) == 2 && args[0] == "cache" && args[1] == "clear":
 		if err := paths.ClearCache(); err != nil {
 			fmt.Fprintln(stderr, "psatui:", err)
@@ -77,7 +111,9 @@ func openLog() (*slog.Logger, io.Closer, error) {
 	return slog.New(slog.NewTextHandler(f, &slog.HandlerOptions{Level: level})), f, nil
 }
 
-func runTUI(stderr io.Writer) int {
+// runTUI starts the terminal UI, opening openTicket after connecting when it
+// is non-zero.
+func runTUI(stderr io.Writer, openTicket int) int {
 	log, logFile, err := openLog()
 	if err != nil {
 		fmt.Fprintln(stderr, "psatui:", err)
@@ -99,6 +135,7 @@ func runTUI(stderr io.Writer) int {
 		OpenURL:    browser.Open,
 		Prefs:      prefs,
 		PrefsStore: state.PrefsFile{},
+		OpenTicket: openTicket,
 		Connect: func(ctx context.Context, cfg config.Config, privateKey string) (tui.Service, error) {
 			s, err := app.Connect(ctx, cfg, privateKey, log)
 			if err != nil {
