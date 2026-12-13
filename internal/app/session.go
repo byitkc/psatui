@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/byitkc/psatui/internal/config"
 	"github.com/byitkc/psatui/internal/psa"
@@ -21,12 +20,11 @@ const ticketLimit = 500
 
 // Session is a connected, authenticated PSA session.
 type Session struct {
-	cfg      config.Config
-	codebase string
-	client   *psa.Client
-	store    *store.Store
-	lookups  *store.Lookups
-	me       model.Member
+	cfg     config.Config
+	client  *psa.Client
+	store   *store.Store
+	lookups *store.Lookups
+	me      model.Member
 }
 
 // Connect resolves the company's codebase (cached), builds the client, and
@@ -59,12 +57,11 @@ func Connect(ctx context.Context, cfg config.Config, privateKey string, log *slo
 		return nil, fmt.Errorf("look up your member: %w", err)
 	}
 	return &Session{
-		cfg:      cfg,
-		codebase: ci.Codebase,
-		client:   client,
-		store:    st,
-		lookups:  store.NewLookups(st, client),
-		me:       me,
+		cfg:     cfg,
+		client:  client,
+		store:   st,
+		lookups: store.NewLookups(st, client),
+		me:      me,
 	}, nil
 }
 
@@ -108,18 +105,12 @@ func (s *Session) ClearCache() error {
 
 // TicketURL is the PSA web link for a ticket.
 func (s *Session) TicketURL(id int) string {
-	return TicketURL(s.cfg.Site, s.codebase, s.cfg.CompanyID, id)
+	return TicketURL(s.cfg.Site, s.cfg.CompanyID, id)
 }
 
-// TicketURL builds the PSA web link for a ticket. It uses the web site (not
-// the API host) and the company's codebase, falling back to v4_6_release.
-func TicketURL(site, codebase, companyID string, id int) string {
-	cb := strings.Trim(codebase, "/")
-	if cb == "" {
-		cb = "v4_6_release"
-	}
-	q := url.Values{}
-	q.Set("service_recid", strconv.Itoa(id))
-	q.Set("companyName", companyID)
-	return "https://" + site + "/" + cb + "/services/system_io/Service/fv_sr100_request.rpt?" + q.Encode()
+// TicketURL builds the PSA web link for a ticket on the web site (not the API
+// host). v4_6_release routes to the company's current PSA version.
+func TicketURL(site, companyID string, id int) string {
+	return "https://" + site + "/v4_6_release/services/system_io/Service/fv_sr100_request.rails?service_recid=" +
+		strconv.Itoa(id) + "&companyName=" + url.QueryEscape(companyID)
 }
