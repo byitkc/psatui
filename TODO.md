@@ -10,11 +10,13 @@
 
 ## Phase 1: Read-only
 
-- [ ] Config: XDG config file and private key in OS keyring
+- [ ] Paths: `internal/paths` with adrg/xdg for config, state, and cache
+- [ ] Config: config file and private key in OS keyring
 - [ ] PSA client: auth headers, codebase lookup, typed errors, 429 backoff, redacted logging
 - [ ] PSA client: conditions builder with escaping
 - [ ] PSA client: pagination
-- [ ] Lookup cache for boards, statuses, priorities, members
+- [ ] Lookup cache for boards, statuses, priorities, members (on disk, with expiry)
+- [ ] `psatui cache clear` command and TUI key
 - [ ] First-run setup screen with connection test (`/system/info`)
 - [ ] "My tickets" view (open, owner or resource is me)
 - [ ] Board view
