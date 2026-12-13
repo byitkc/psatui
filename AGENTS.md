@@ -17,7 +17,9 @@ Terminal UI for ConnectWise PSA (Manage): list, view, update, and create service
 
 ## API reference
 
-- Spec: `ref/api_spec/psa_api_spec.json` (7.5 MB). NEVER read it whole; query with jq:
+- Spec: `ref/api_spec/psa_api_spec.json` (7.5 MB, gitignored). It lives in a gist: https://gist.github.com/byitkc/95c4ba808f57df13dd1808d79201c46a. If the file is missing, download it:
+  `mkdir -p ref/api_spec && curl -fsSL https://gist.githubusercontent.com/byitkc/95c4ba808f57df13dd1808d79201c46a/raw/psa_api_spec.json -o ref/api_spec/psa_api_spec.json`
+- NEVER read the spec whole; query with jq:
   - Find paths: `jq -r '.paths|keys[]' ref/api_spec/psa_api_spec.json | grep tickets`
   - Operation: `jq '.paths["/service/tickets/{id}"].patch' ref/api_spec/psa_api_spec.json`
   - Schema: `jq '.components.schemas.Ticket.properties|keys' ref/api_spec/psa_api_spec.json`
