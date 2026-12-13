@@ -3,9 +3,11 @@ package tui
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/table"
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/byitkc/psatui/internal/psa/model"
@@ -32,6 +34,11 @@ type pickerModel struct {
 	loading bool
 	err     error
 
+	// pickBoard only: every board offered, and the live search over them.
+	boards    []model.Named
+	search    textinput.Model
+	searching bool
+
 	// pickStatus only: the board being opened and the selection. auto applies
 	// a remembered selection without showing the picker.
 	board    state.View
@@ -54,9 +61,34 @@ type statusesMsg struct {
 }
 
 func (p *pickerModel) resize(width, height int) {
+	if p.searching {
+		height = max(height-2, 1) // search line and a blank line
+	}
 	p.table.SetColumns([]table.Column{{Title: p.title, Width: max(width-4, 10)}})
 	p.table.SetWidth(width)
 	p.table.SetHeight(height)
+	p.search.SetWidth(max(width-4, 10))
+}
+
+// showBoards lists boards as picker rows.
+func (p *pickerModel) showBoards(boards []model.Named) {
+	names := make([]string, len(boards))
+	views := make([]state.View, len(boards))
+	for i, b := range boards {
+		names[i] = b.Name
+		views[i] = state.View{Kind: state.ViewBoard, BoardID: b.ID, BoardName: b.Name}
+	}
+	p.setItems(names, views)
+}
+
+// filterBoards shows the boards matching the search, or every board when the
+// search is empty.
+func (p *pickerModel) filterBoards() {
+	if strings.TrimSpace(p.search.Value()) == "" {
+		p.showBoards(p.boards)
+		return
+	}
+	p.showBoards(searchBoards(p.search.Value(), p.boards))
 }
 
 func (p *pickerModel) setItems(names []string, views []state.View) {
@@ -78,13 +110,8 @@ func (p *pickerModel) receiveBoards(msg boardsMsg) {
 	if msg.err != nil {
 		return
 	}
-	names := make([]string, len(msg.boards))
-	views := make([]state.View, len(msg.boards))
-	for i, b := range msg.boards {
-		names[i] = b.Name
-		views[i] = state.View{Kind: state.ViewBoard, BoardID: b.ID, BoardName: b.Name}
-	}
-	p.setItems(names, views)
+	p.boards = msg.boards
+	p.filterBoards()
 }
 
 // receiveStatuses fills the status picker and reports whether the selection
@@ -174,10 +201,18 @@ func (p *pickerModel) view(st theme.Styles) string {
 		return st.Muted.Render("No saved filters. Press s on a ticket list to save one.")
 	case p.kind == pickStatus && len(p.statuses) == 0:
 		return st.Muted.Render("No open statuses on " + p.board.BoardName + ".")
-	case len(p.names) == 0 && p.kind == pickBoard:
-		return st.Muted.Render("No boards.")
 	}
-	return p.table.View()
+	var search string
+	if p.searching {
+		search = p.search.View() + "\n\n"
+	}
+	if len(p.names) == 0 && p.kind == pickBoard {
+		if p.searching && strings.TrimSpace(p.search.Value()) != "" {
+			return search + st.Muted.Render(`No boards match "`+strings.TrimSpace(p.search.Value())+`".`)
+		}
+		return search + st.Muted.Render("No boards.")
+	}
+	return search + p.table.View()
 }
 
 func (m *Model) newPicker(kind pickerKind, title string) {
@@ -282,8 +317,13 @@ func (m *Model) saveFilters() tea.Cmd {
 }
 
 func (m *Model) updatePicker(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.picker.searching {
+		return m.updateBoardSearch(msg)
+	}
 	if k, ok := msg.(tea.KeyPressMsg); ok {
 		switch {
+		case m.picker.kind == pickBoard && !m.picker.loading && m.picker.err == nil && key.Matches(k, m.keys.Search):
+			return m, m.startBoardSearch()
 		case key.Matches(k, m.keys.Back):
 			m.screen = m.previous
 			return m, nil
@@ -339,6 +379,50 @@ func (m *Model) updatePicker(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.picker.table, cmd = m.picker.table.Update(msg)
+	return m, cmd
+}
+
+func (m *Model) startBoardSearch() tea.Cmd {
+	in := textinput.New()
+	in.SetStyles(textinput.DefaultStyles(m.styles.IsDark))
+	in.Prompt = "/ "
+	in.Placeholder = "board name"
+	m.picker.search = in
+	m.picker.searching = true
+	m.layout()
+	return m.picker.search.Focus()
+}
+
+// updateBoardSearch handles keys while searching boards: typing narrows the
+// list, ↑/↓ move, enter opens the highlighted board, esc clears the search.
+func (m *Model) updateBoardSearch(msg tea.Msg) (tea.Model, tea.Cmd) {
+	p := &m.picker
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		switch k.String() {
+		case "esc":
+			p.searching = false
+			p.search.SetValue("")
+			p.filterBoards()
+			m.layout()
+			return m, nil
+		case "enter":
+			i := p.table.Cursor()
+			if i < 0 || i >= len(p.views) {
+				return m, nil
+			}
+			return m, m.openBoard(p.views[i])
+		case "up", "down", "pgup", "pgdown":
+			var cmd tea.Cmd
+			p.table, cmd = p.table.Update(msg)
+			return m, cmd
+		}
+	}
+	before := p.search.Value()
+	var cmd tea.Cmd
+	p.search, cmd = p.search.Update(msg)
+	if p.search.Value() != before {
+		p.filterBoards()
+	}
 	return m, cmd
 }
 
