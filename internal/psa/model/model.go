@@ -104,6 +104,7 @@ type Note struct {
 	DetailDescriptionFlag bool   `json:"detailDescriptionFlag"`
 	InternalAnalysisFlag  bool   `json:"internalAnalysisFlag"`
 	ResolutionFlag        bool   `json:"resolutionFlag"`
+	IsMarkdownFlag        bool   `json:"isMarkdownFlag"`
 	TimeStart             string `json:"timeStart"`
 	TimeEnd               string `json:"timeEnd"`
 	OriginalAuthor        string `json:"originalAuthor"`

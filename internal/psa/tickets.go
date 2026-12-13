@@ -18,7 +18,7 @@ var ticketFields = []string{
 var noteFields = []string{
 	"id", "noteType", "text", "detailDescriptionFlag", "internalAnalysisFlag",
 	"resolutionFlag", "timeStart", "timeEnd", "originalAuthor", "member",
-	"contact", "_info",
+	"contact", "isMarkdownFlag", "_info",
 }
 
 // Tickets lists service tickets matching cond, newest first, up to limit.

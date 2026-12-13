@@ -26,6 +26,7 @@ type detailModel struct {
 	// newestFirst orders the timeline newest first; it carries over when
 	// opening another ticket.
 	newestFirst bool
+	md          markdownRenderer
 }
 
 type detailMsg struct {
@@ -64,7 +65,7 @@ func (d *detailModel) render(st theme.Styles, width int) {
 		return
 	}
 	offset := d.vp.YOffset()
-	d.vp.SetContent(renderTicket(*d.ticket, d.notes, d.newestFirst, st, max(width, 20)))
+	d.vp.SetContent(renderTicket(*d.ticket, d.notes, d.newestFirst, st, max(width, 20), &d.md))
 	d.vp.SetYOffset(offset)
 }
 
@@ -97,7 +98,7 @@ func refLabel(r *model.Ref) string {
 	return r.Label()
 }
 
-func renderTicket(t model.Ticket, notes []model.Note, newestFirst bool, st theme.Styles, width int) string {
+func renderTicket(t model.Ticket, notes []model.Note, newestFirst bool, st theme.Styles, width int, md *markdownRenderer) string {
 	var b strings.Builder
 	wrap := lipgloss.NewStyle().Width(width)
 
@@ -128,7 +129,8 @@ func renderTicket(t model.Ticket, notes []model.Note, newestFirst bool, st theme
 	if desc >= 0 {
 		n := notes[desc]
 		head := st.Heading.Render("Description · " + n.Author() + " · " + formatTime(n.When()))
-		b.WriteString("\n" + st.Box.Width(width).Render(head+"\n"+noteText(n, st)) + "\n")
+		inner := width - st.Box.GetHorizontalFrameSize()
+		b.WriteString("\n" + st.Box.Width(width).Render(head+"\n"+noteText(n, st, md, inner)) + "\n")
 	}
 
 	if len(notes) == 0 || (desc >= 0 && len(notes) == 1) {
@@ -155,7 +157,7 @@ func renderTicket(t model.Ticket, notes []model.Note, newestFirst bool, st theme
 			head += " – " + formatTime(n.TimeEnd)
 		}
 		b.WriteString("\n" + st.Heading.Render("── "+head+" ──") + "\n")
-		b.WriteString(noteWrap.Render(noteText(n, st)) + "\n")
+		b.WriteString(noteWrap.Render(noteText(n, st, md, width-st.Note.GetHorizontalFrameSize())) + "\n")
 	}
 	return b.String()
 }
@@ -179,10 +181,15 @@ func descriptionIndex(notes []model.Note) int {
 	return first
 }
 
-func noteText(n model.Note, st theme.Styles) string {
+// noteText is a note's body for display at width: Markdown notes are styled
+// with glamour, others are shown as written.
+func noteText(n model.Note, st theme.Styles, md *markdownRenderer, width int) string {
 	text := strings.TrimSpace(strings.ReplaceAll(n.Text, "\r\n", "\n"))
 	if text == "" {
 		return st.Muted.Render("(no text)")
+	}
+	if isMarkdown(n) {
+		return md.render(text, width, st.IsDark)
 	}
 	return text
 }
