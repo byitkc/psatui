@@ -14,8 +14,9 @@ import (
 type Prefs struct {
 	// NotesNewestFirst orders a ticket's notes and time entries newest first.
 	NotesNewestFirst bool `json:"notes_newest_first"`
-	// BoardStatuses maps a board ID to the status IDs last selected when
-	// opening it. A board that is absent shows all open statuses.
+	// BoardStatuses maps a board ID to the status IDs last selected for it.
+	// An empty list means all open statuses. A board that is absent has no
+	// remembered selection, so opening it asks for one.
 	BoardStatuses map[int][]int `json:"board_statuses,omitempty"`
 }
 

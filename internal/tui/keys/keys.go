@@ -24,6 +24,7 @@ type KeyMap struct {
 	SortNotes    key.Binding
 	Toggle       key.Binding
 	ToggleAll    key.Binding
+	EditStatuses key.Binding
 	Up           key.Binding
 	Down         key.Binding
 }
@@ -49,6 +50,7 @@ func Default() KeyMap {
 		SortNotes:    key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "toggle note order")),
 		Toggle:       key.NewBinding(key.WithKeys("space", "x"), key.WithHelp("space", "toggle")),
 		ToggleAll:    key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "all/none")),
+		EditStatuses: key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "board statuses")),
 		Up:           key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
 		Down:         key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
 	}
@@ -72,7 +74,7 @@ func (k KeyMap) ListHelp() Help {
 		Short: []key.Binding{k.Select, k.Search, k.Boards, k.Mine, k.Refresh, k.Help, k.Quit},
 		Full: [][]key.Binding{
 			{k.Up, k.Down, k.Select, k.Refresh},
-			{k.Mine, k.Boards, k.Search},
+			{k.Mine, k.Boards, k.EditStatuses, k.Search},
 			{k.Filters, k.SaveFilter},
 			{k.Open, k.Copy, k.ClearCache},
 			{k.Help, k.Quit},

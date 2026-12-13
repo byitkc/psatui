@@ -32,10 +32,12 @@ type pickerModel struct {
 	loading bool
 	err     error
 
-	// pickStatus only: the board being opened and the selection.
+	// pickStatus only: the board being opened and the selection. auto applies
+	// a remembered selection without showing the picker.
 	board    state.View
 	statuses []model.BoardStatus
 	selected []bool
+	auto     bool
 }
 
 type boardsMsg struct {
@@ -83,37 +85,43 @@ func (p *pickerModel) receiveBoards(msg boardsMsg) {
 	p.setItems(names, views)
 }
 
-// receiveStatuses fills the status picker. The selection comes from, in order:
-// the board's remembered statuses (saved), the current view when it shows the
-// same board, else every open status. Remembered statuses that no longer exist
-// are ignored; if none remain, every open status is selected.
-func (p *pickerModel) receiveStatuses(msg statusesMsg, saved []int, current state.View) {
+// receiveStatuses fills the status picker and reports whether the selection
+// should be applied without showing it.
+//
+// The selection comes from, in order: the board's remembered statuses (saved;
+// empty means all), the current view when it shows the same board, else every
+// open status. Remembered statuses that no longer exist are ignored; if none
+// remain, every open status is selected and the picker is shown.
+func (p *pickerModel) receiveStatuses(msg statusesMsg, saved []int, remembered bool, current state.View) bool {
 	if p.kind != pickStatus || msg.boardID != p.board.BoardID {
-		return
+		return false
 	}
 	p.loading = false
 	p.err = msg.err
 	if msg.err != nil {
-		return
+		return false
 	}
 	p.statuses = msg.statuses
 	p.selected = make([]bool, len(msg.statuses))
 	want := saved
-	if len(want) == 0 && current.Kind == state.ViewBoard && current.BoardID == p.board.BoardID {
+	if !remembered && current.Kind == state.ViewBoard && current.BoardID == p.board.BoardID {
 		want = current.StatusIDs
 	}
+	all := len(want) == 0
 	anySelected := false
 	for i, st := range msg.statuses {
-		p.selected[i] = slices.Contains(want, st.ID)
+		p.selected[i] = all || slices.Contains(want, st.ID)
 		anySelected = anySelected || p.selected[i]
 	}
-	if !anySelected {
+	stale := !anySelected
+	if stale {
 		for i := range p.selected {
 			p.selected[i] = true
 		}
 	}
 	p.refreshStatusRows()
 	p.table.SetCursor(0)
+	return p.auto && remembered && !stale
 }
 
 func (p *pickerModel) refreshStatusRows() {
@@ -181,9 +189,19 @@ func (m *Model) newPicker(kind pickerKind, title string) {
 	m.layout()
 }
 
-func (m *Model) openStatusPicker(board state.View) tea.Cmd {
+// openBoard shows a board's tickets with its remembered statuses, or asks for
+// statuses the first time.
+func (m *Model) openBoard(board state.View) tea.Cmd {
+	return m.openStatusPicker(board, true)
+}
+
+// openStatusPicker loads the board's open statuses. With auto, a remembered
+// selection is applied directly instead of showing the picker.
+func (m *Model) openStatusPicker(board state.View, auto bool) tea.Cmd {
+	board.StatusIDs, board.StatusNames = nil, nil
 	m.newPicker(pickStatus, "Open statuses on "+board.BoardName)
 	m.picker.board = board
+	m.picker.auto = auto
 	m.picker.loading = true
 	svc := m.svc
 	return m.request(func(ctx context.Context) tea.Msg {
@@ -241,7 +259,7 @@ func (m *Model) updatePicker(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			if m.picker.kind == pickBoard {
-				return m, m.openStatusPicker(m.picker.views[i])
+				return m, m.openBoard(m.picker.views[i])
 			}
 			return m, m.showView(m.picker.views[i])
 		case m.picker.kind == pickFilter && key.Matches(k, m.keys.DeleteFilter):

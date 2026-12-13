@@ -65,7 +65,7 @@ func TestPrefsRoundTrip(t *testing.T) {
 	if err != nil || got.NotesNewestFirst {
 		t.Fatalf("missing file: got %+v, %v", got, err)
 	}
-	want := Prefs{NotesNewestFirst: true, BoardStatuses: map[int][]int{3: {11, 13}, 27: {5}}}
+	want := Prefs{NotesNewestFirst: true, BoardStatuses: map[int][]int{3: {11, 13}, 27: {5}, 40: {}}}
 	if err := pf.Save(want); err != nil {
 		t.Fatal(err)
 	}

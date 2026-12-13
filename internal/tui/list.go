@@ -171,6 +171,12 @@ func (m *Model) updateList(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case key.Matches(k, m.keys.Search):
 		return m, m.openPrompt(promptSearch, "")
+	case key.Matches(k, m.keys.EditStatuses):
+		if m.list.view.Kind != state.ViewBoard {
+			m.setFlash("Statuses can be changed on a board view (press b)", true)
+			return m, nil
+		}
+		return m, m.openStatusPicker(m.list.view, false)
 	case key.Matches(k, m.keys.SaveFilter):
 		return m, m.openPrompt(promptSaveFilter, m.list.view.Title())
 	case key.Matches(k, m.keys.ClearCache):
