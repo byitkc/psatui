@@ -35,3 +35,6 @@ go.work.sum
 
 # Git worktrees
 .worktrees/
+
+# PSA API spec (download from gist, see PLAN.md)
+ref/api_spec/psa_api_spec.json

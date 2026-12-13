@@ -18,7 +18,16 @@ The Technology Group Solutions IT Operations team. Distribution is internal: a s
 
 ## References
 
-`ref/` holds the PSA OpenAPI spec (`ref/api_spec/psa_api_spec.json`, PSA 2026.11) and a plain-text copy of the developer FAQ (`ref/developer_guide/faq.md`). Check them whenever making changes to the tool.
+- PSA OpenAPI spec (PSA 2026.11): kept out of git and published as a gist, https://gist.github.com/byitkc/95c4ba808f57df13dd1808d79201c46a. Download it to `ref/api_spec/psa_api_spec.json` (gitignored):
+
+  ```sh
+  mkdir -p ref/api_spec && curl -fsSL https://gist.githubusercontent.com/byitkc/95c4ba808f57df13dd1808d79201c46a/raw/psa_api_spec.json -o ref/api_spec/psa_api_spec.json
+  ```
+
+  When ConnectWise ships a new spec, update the gist (`gh gist edit 95c4ba808f57df13dd1808d79201c46a`) rather than committing it.
+- Developer FAQ: plain-text copy in `ref/developer_guide/faq.md`.
+
+Check these whenever making changes to the tool.
 
 ## Architecture
 
