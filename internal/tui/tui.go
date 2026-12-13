@@ -26,7 +26,7 @@ const requestTimeout = 60 * time.Second
 type Service interface {
 	Me() model.Member
 	MyTickets(ctx context.Context) ([]model.Ticket, error)
-	BoardTickets(ctx context.Context, boardID int, statusIDs []int) ([]model.Ticket, error)
+	BoardTickets(ctx context.Context, boardID int, statusIDs []int, closed bool) ([]model.Ticket, error)
 	OpenBoardStatuses(ctx context.Context, boardID int) ([]model.BoardStatus, error)
 	SearchTickets(ctx context.Context, query string) ([]model.Ticket, error)
 	Ticket(ctx context.Context, id int) (model.Ticket, error)
@@ -363,7 +363,7 @@ func (m *Model) currentHelp() keys.Help {
 	case scrPrompt:
 		return m.keys.PromptHelp()
 	default:
-		return m.keys.ListHelp()
+		return m.keys.ListHelp(m.list.view.Kind == state.ViewBoard)
 	}
 }
 

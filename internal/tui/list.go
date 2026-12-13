@@ -142,7 +142,7 @@ func (m *Model) loadList() tea.Cmd {
 		)
 		switch v.Kind {
 		case state.ViewBoard:
-			ts, err = svc.BoardTickets(ctx, v.BoardID, v.StatusIDs)
+			ts, err = svc.BoardTickets(ctx, v.BoardID, v.StatusIDs, v.Closed)
 		case state.ViewSearch:
 			ts, err = svc.SearchTickets(ctx, v.Query)
 		default:
@@ -172,11 +172,23 @@ func (m *Model) updateList(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case key.Matches(k, m.keys.Search):
 		return m, m.openPrompt(promptSearch, "")
 	case key.Matches(k, m.keys.EditStatuses):
-		if m.list.view.Kind != state.ViewBoard {
+		switch {
+		case m.list.view.Kind != state.ViewBoard:
 			m.setFlash("Statuses can be changed on a board view (press b)", true)
+			return m, nil
+		case m.list.view.Closed:
+			m.setFlash("Status selection applies to open tickets (press c)", true)
 			return m, nil
 		}
 		return m, m.openStatusPicker(m.list.view, false)
+	case key.Matches(k, m.keys.ToggleClosed):
+		if m.list.view.Kind != state.ViewBoard {
+			m.setFlash("Open/closed applies to a board view (press b)", true)
+			return m, nil
+		}
+		v := m.list.view
+		v.Closed = !v.Closed
+		return m, m.showView(v)
 	case key.Matches(k, m.keys.SaveFilter):
 		return m, m.openPrompt(promptSaveFilter, m.list.view.Title())
 	case key.Matches(k, m.keys.ClearCache):

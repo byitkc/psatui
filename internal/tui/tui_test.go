@@ -46,9 +46,13 @@ func (f *fakeService) MyTickets(context.Context) ([]model.Ticket, error) {
 	return f.tickets, f.ticketsErr
 }
 
-func (f *fakeService) BoardTickets(_ context.Context, id int, statusIDs []int) ([]model.Ticket, error) {
+func (f *fakeService) BoardTickets(_ context.Context, id int, statusIDs []int, closed bool) ([]model.Ticket, error) {
 	call := "board:" + itoa(id)
-	if len(statusIDs) > 0 {
+	if closed {
+		call += ":closed"
+	}
+	// Like psa.BoardTicketsCondition: open statuses never filter closed tickets.
+	if !closed && len(statusIDs) > 0 {
 		ids := make([]string, len(statusIDs))
 		for i, s := range statusIDs {
 			ids[i] = itoa(s)
@@ -700,6 +704,47 @@ func TestBoardStatusesRememberedAcrossRuns(t *testing.T) {
 	if got := h2.svc.lastCall(); got != "board:3" || h2.m.screen != scrList {
 		t.Errorf("all statuses reopen: last call = %q, screen = %v", got, h2.m.screen)
 	}
+}
+
+func TestToggleOpenClosedOnBoard(t *testing.T) {
+	h := newHarnessWithPrefs(t, false, state.Prefs{BoardStatuses: map[int][]int{3: {11}}})
+	h.svc.boards = []model.Named{{ID: 3, Name: "Help Desk"}}
+	h.svc.statuses = []model.BoardStatus{{ID: 11, Name: "New"}, {ID: 13, Name: "Waiting"}}
+
+	h.key("b")
+	h.key("enter")
+	if got := h.svc.lastCall(); got != "board:3:status=11" {
+		t.Fatalf("open board: last call = %q", got)
+	}
+
+	h.key("c")
+	if got := h.svc.lastCall(); got != "board:3:closed" {
+		t.Fatalf("c: last call = %q, want board:3:closed (open statuses not applied)", got)
+	}
+	h.requireView("Board: Help Desk · Closed", "c open/closed")
+
+	// e is refused in the closed view.
+	h.key("e")
+	if h.m.screen != scrList {
+		t.Errorf("e in closed view opened screen %v", h.m.screen)
+	}
+	h.requireView("Status selection applies to open tickets")
+
+	// c again returns to open tickets with the remembered statuses.
+	h.key("c")
+	if got := h.svc.lastCall(); got != "board:3:status=11" {
+		t.Errorf("c back: last call = %q, want board:3:status=11", got)
+	}
+	h.requireView("Board: Help Desk · New")
+
+	// c outside a board view does nothing but explain.
+	h.key("m")
+	before := h.svc.lastCall()
+	h.key("c")
+	if h.svc.lastCall() != before {
+		t.Errorf("c on My tickets loaded %q", h.svc.lastCall())
+	}
+	h.requireView("Open/closed applies to a board view")
 }
 
 func TestEditStatusesOutsideBoardView(t *testing.T) {

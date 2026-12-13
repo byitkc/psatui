@@ -116,7 +116,8 @@ func TestViewTitle(t *testing.T) {
 			Kind: ViewBoard, BoardName: "Help Desk",
 			StatusNames: []string{"New", "Assigned", "Waiting on Customer", "Scheduled - Onsite Visit"},
 		},
-		"Search: printer": {Kind: ViewSearch, Query: "printer"},
+		"Board: Help Desk · Closed": {Kind: ViewBoard, BoardName: "Help Desk", Closed: true, StatusNames: []string{"New"}},
+		"Search: printer":           {Kind: ViewSearch, Query: "printer"},
 	}
 	for want, v := range tests {
 		if got := v.Title(); got != want {

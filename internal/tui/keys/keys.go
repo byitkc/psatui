@@ -25,6 +25,7 @@ type KeyMap struct {
 	Toggle       key.Binding
 	ToggleAll    key.Binding
 	EditStatuses key.Binding
+	ToggleClosed key.Binding
 	Up           key.Binding
 	Down         key.Binding
 }
@@ -51,6 +52,7 @@ func Default() KeyMap {
 		Toggle:       key.NewBinding(key.WithKeys("space", "x"), key.WithHelp("space", "toggle")),
 		ToggleAll:    key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "all/none")),
 		EditStatuses: key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "board statuses")),
+		ToggleClosed: key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "open/closed")),
 		Up:           key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
 		Down:         key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
 	}
@@ -68,13 +70,19 @@ func (h Help) ShortHelp() []key.Binding { return h.Short }
 // FullHelp implements help.KeyMap.
 func (h Help) FullHelp() [][]key.Binding { return h.Full }
 
-// ListHelp is the ticket list's help.
-func (k KeyMap) ListHelp() Help {
+// ListHelp is the ticket list's help. A board view also lists its status and
+// open/closed keys in the short help.
+func (k KeyMap) ListHelp(boardView bool) Help {
+	short := []key.Binding{k.Select}
+	if boardView {
+		short = append(short, k.EditStatuses, k.ToggleClosed)
+	}
+	short = append(short, k.Search, k.Boards, k.Mine, k.Refresh, k.Help, k.Quit)
 	return Help{
-		Short: []key.Binding{k.Select, k.Search, k.Boards, k.Mine, k.Refresh, k.Help, k.Quit},
+		Short: short,
 		Full: [][]key.Binding{
 			{k.Up, k.Down, k.Select, k.Refresh},
-			{k.Mine, k.Boards, k.EditStatuses, k.Search},
+			{k.Mine, k.Boards, k.EditStatuses, k.ToggleClosed, k.Search},
 			{k.Filters, k.SaveFilter},
 			{k.Open, k.Copy, k.ClearCache},
 			{k.Help, k.Quit},
