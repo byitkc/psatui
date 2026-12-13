@@ -9,10 +9,11 @@ The Technology Group Solutions IT Operations team. Distribution is internal: a s
 ## Stack
 
 - Go
-- Bubble Tea - https://github.com/charmbracelet/bubbletea
-- Lip Gloss - https://github.com/charmbracelet/lipgloss
-- Bubbles (table, list, textinput, textarea, viewport, spinner, help) - https://github.com/charmbracelet/bubbles
-- Huh (multi-step forms) - https://github.com/charmbracelet/huh
+- Bubble Tea v2 (`charm.land/bubbletea/v2`, v2.3.0 at time of writing) - https://github.com/charmbracelet/bubbletea
+- Lip Gloss v2 (`charm.land/lipgloss/v2`, v2.1.1) - https://github.com/charmbracelet/lipgloss
+- Bubbles v2 (`charm.land/bubbles/v2`, v2.2.2: table, list, textinput, textarea, viewport, spinner, help) - https://github.com/charmbracelet/bubbles
+- Huh v2 (`charm.land/huh/v2`, v2.0.3: multi-step forms) - https://github.com/charmbracelet/huh
+- teatest v2 (`github.com/charmbracelet/x/exp/teatest/v2`, untagged pseudo-versions) - TUI golden tests
 - go-keyring (private key storage) - https://github.com/zalando/go-keyring
 
 ## References
@@ -70,4 +71,7 @@ The API client is hand-written for the ~25 endpoints in use rather than generate
 ## Open decisions
 
 - `clientId`: build it into the binary via ldflags, or read it from config.
-- Bubble Tea v1 or v2: decide before the first screen is written.
+
+## Decisions
+
+- Bubble Tea v2 and the matching v2 Charm modules. See `AGENTS.md` for the v2 rules agents must follow.

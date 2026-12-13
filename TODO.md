@@ -2,7 +2,7 @@
 
 ## Setup
 
-- [ ] Decide Bubble Tea v1 or v2
+- [ ] Add Charm v2 dependencies (`charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`, `charm.land/bubbles/v2`, `charm.land/huh/v2`)
 - [ ] Decide how `clientId` is supplied (ldflags or config)
 - [ ] Register a `clientId` at developer.connectwise.com
 - [ ] Scaffold `cmd/psatui` and `internal/` package layout
@@ -22,6 +22,7 @@
 - [ ] Ticket detail: header fields, description, notes and time entries (`/allNotes`)
 - [ ] Search by ticket number, summary, or company
 - [ ] Refresh (`r`) and help (`?`) keybindings
+- [ ] Light/dark theme from `tea.BackgroundColorMsg`
 - [ ] Open ticket in browser
 - [ ] Copy ticket link
 
