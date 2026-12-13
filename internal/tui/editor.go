@@ -134,7 +134,10 @@ func (m *Model) mainForm() tea.Cmd {
 
 	boardOpts := []huh.Option[int]{huh.NewOption("Any board", 0)}
 	for _, b := range e.boards {
-		boardOpts = append(boardOpts, huh.NewOption(b.Name, b.ID))
+		// Hidden boards are left out unless the filter already uses one.
+		if b.ID == v.boardID || !slices.Contains(m.prefs.HiddenBoards, b.ID) {
+			boardOpts = append(boardOpts, huh.NewOption(b.Name, b.ID))
+		}
 	}
 	prioOpts := make([]huh.Option[int], len(e.priorities))
 	for i, p := range e.priorities {
