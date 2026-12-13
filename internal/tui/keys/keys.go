@@ -18,6 +18,7 @@ type KeyMap struct {
 	Filters      key.Binding
 	SaveFilter   key.Binding
 	DeleteFilter key.Binding
+	StarFilter   key.Binding
 	Open         key.Binding
 	Copy         key.Binding
 	ClearCache   key.Binding
@@ -49,6 +50,7 @@ func Default() KeyMap {
 		Filters:      key.NewBinding(key.WithKeys("f"), key.WithHelp("f", "saved filters")),
 		SaveFilter:   key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "save filter")),
 		DeleteFilter: key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete filter")),
+		StarFilter:   key.NewBinding(key.WithKeys("*"), key.WithHelp("*", "star filter")),
 		Open:         key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open in browser")),
 		Copy:         key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "copy link")),
 		ClearCache:   key.NewBinding(key.WithKeys("C"), key.WithHelp("C", "clear cache")),
@@ -115,7 +117,7 @@ func (k KeyMap) DetailHelp() Help {
 func (k KeyMap) PickerHelp(deletable bool) Help {
 	short := []key.Binding{k.Select, k.Back}
 	if deletable {
-		short = append(short, k.EditFilter, k.DeleteFilter)
+		short = append(short, k.StarFilter, k.EditFilter, k.DeleteFilter)
 	}
 	return Help{Short: short, Full: [][]key.Binding{short}}
 }

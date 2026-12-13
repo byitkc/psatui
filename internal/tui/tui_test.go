@@ -875,6 +875,37 @@ func TestFilterEditorRename(t *testing.T) {
 	})
 }
 
+func TestStarFilter(t *testing.T) {
+	h := newHarness(t, false)
+	h.m.filters = []state.Filter{
+		{Name: "Alpha", View: state.View{Kind: state.ViewMine}},
+		{Name: "Bravo", View: state.View{Kind: state.ViewSearch, Query: "printer"}},
+	}
+	h.key("f")
+	h.requireView("* star filter")
+	h.key("j")
+	h.key("*")
+	saved := h.filters.saved[len(h.filters.saved)-1]
+	if len(saved) != 2 || saved[0].Name != "Bravo" || !saved[0].Starred || saved[1].Starred {
+		t.Fatalf("saved = %+v", saved)
+	}
+	v := h.view()
+	if a, b := strings.Index(v, "★ Bravo"), strings.Index(v, "Alpha"); a < 0 || b < a {
+		t.Fatalf("Bravo should be starred and above Alpha:\n%s", v)
+	}
+	h.requireView("Starred Bravo")
+	if h.m.picker.table.Cursor() != 0 {
+		t.Errorf("cursor = %d, want 0 (follows Bravo)", h.m.picker.table.Cursor())
+	}
+
+	h.key("*")
+	saved = h.filters.saved[len(h.filters.saved)-1]
+	if saved[0].Starred || saved[1].Starred || strings.Contains(h.view(), "★") {
+		t.Errorf("unstar: saved = %+v\n%s", saved, h.view())
+	}
+	h.requireView("Unstarred Bravo")
+}
+
 func TestFilterEditorCancel(t *testing.T) {
 	h := newHarness(t, false)
 	h.key("F")

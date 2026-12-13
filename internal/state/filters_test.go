@@ -94,8 +94,8 @@ func TestPrefsRoundTrip(t *testing.T) {
 func TestUpsertAndRemove(t *testing.T) {
 	fs := []Filter{{Name: "a"}, {Name: "b"}}
 	fs = Upsert(fs, Filter{Name: "a", View: View{Kind: ViewSearch, Query: "x"}})
-	if len(fs) != 2 || fs[1].Name != "a" || fs[1].Query != "x" {
-		t.Errorf("upsert replace: %+v", fs)
+	if len(fs) != 2 || fs[0].Name != "a" || fs[0].Query != "x" {
+		t.Errorf("upsert replace keeps position: %+v", fs)
 	}
 	fs = Upsert(fs, Filter{Name: "c"})
 	if len(fs) != 3 {
@@ -127,6 +127,51 @@ func TestReplace(t *testing.T) {
 	}
 	if got := names(Replace(fs, "gone", Filter{Name: "d"})); got != "a,b,c,d" {
 		t.Errorf("missing old appends: %s", got)
+	}
+}
+
+func TestStarredFilters(t *testing.T) {
+	names := func(fs []Filter) string {
+		var s []string
+		for _, f := range fs {
+			n := f.Name
+			if f.Starred {
+				n = "*" + n
+			}
+			s = append(s, n)
+		}
+		return strings.Join(s, ",")
+	}
+	fs := []Filter{{Name: "a"}, {Name: "b"}, {Name: "c"}, {Name: "d"}}
+	fs = ToggleStar(fs, "c")
+	fs = ToggleStar(fs, "d")
+	if got := names(fs); got != "*c,*d,a,b" {
+		t.Errorf("starring moves to top in order: %s", got)
+	}
+	if got := names(ToggleStar(fs, "c")); got != "*d,c,a,b" {
+		t.Errorf("unstarred goes to the top of the rest: %s", got)
+	}
+	if got := names(fs); got != "*c,*d,a,b" {
+		t.Errorf("ToggleStar changed its input: %s", got)
+	}
+	if got := names(Upsert(fs, Filter{Name: "d", View: View{Query: "q"}})); got != "*c,*d,a,b" {
+		t.Errorf("overwrite keeps star and position: %s", got)
+	}
+	if got := names(Replace(fs, "c", Filter{Name: "e"})); got != "*e,*d,a,b" {
+		t.Errorf("rename keeps star: %s", got)
+	}
+}
+
+func TestLoadListsStarredFirst(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if err := (Filters{}).Save([]Filter{{Name: "a"}, {Name: "b", Starred: true}, {Name: "c"}}); err != nil {
+		t.Fatal(err)
+	}
+	fs, err := (Filters{}).Load()
+	if err != nil || len(fs) != 3 || fs[0].Name != "b" || !fs[0].Starred || fs[1].Name != "a" || fs[2].Name != "c" {
+		t.Errorf("Load = %+v, %v", fs, err)
 	}
 }
 

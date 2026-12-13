@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -109,9 +110,10 @@ func (v View) Title() string {
 	}
 }
 
-// Filter is a named, saved View.
+// Filter is a named, saved View. Starred filters are listed first.
 type Filter struct {
-	Name string `json:"name"`
+	Name    string `json:"name"`
+	Starred bool   `json:"starred,omitempty"`
 	View
 }
 
@@ -137,7 +139,7 @@ func (Filters) Load() ([]Filter, error) {
 	if err := json.Unmarshal(data, &fs); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	return fs, nil
+	return starredFirst(fs), nil
 }
 
 // Save replaces the saved filters.
@@ -154,25 +156,48 @@ func (Filters) Save(fs []Filter) error {
 }
 
 // Upsert returns fs with f added, replacing any filter with the same name.
+// A replaced filter keeps its star and position.
 func Upsert(fs []Filter, f Filter) []Filter {
-	out := make([]Filter, 0, len(fs)+1)
-	for _, existing := range fs {
-		if existing.Name != f.Name {
-			out = append(out, existing)
+	return Replace(fs, f.Name, f)
+}
+
+// ToggleStar stars or unstars the filter named name. Starred filters move to
+// the top; the rest keep their order.
+func ToggleStar(fs []Filter, name string) []Filter {
+	out := slices.Clone(fs)
+	for i := range out {
+		if out[i].Name == name {
+			out[i].Starred = !out[i].Starred
 		}
 	}
-	return append(out, f)
+	return starredFirst(out)
+}
+
+// starredFirst stably moves starred filters ahead of the others.
+func starredFirst(fs []Filter) []Filter {
+	slices.SortStableFunc(fs, func(a, b Filter) int {
+		switch {
+		case a.Starred == b.Starred:
+			return 0
+		case a.Starred:
+			return -1
+		}
+		return 1
+	})
+	return fs
 }
 
 // Replace returns fs with the filter named old replaced by f in the same
-// position, so renaming a filter keeps its place in the list. Any other
-// filter already named f.Name is dropped. f is appended if old is missing.
+// position and keeping its star, so renaming a filter keeps its place in the
+// list. Any other filter already named f.Name is dropped. f is appended if old
+// is missing.
 func Replace(fs []Filter, old string, f Filter) []Filter {
 	out := make([]Filter, 0, len(fs)+1)
 	placed := false
 	for _, existing := range fs {
 		switch {
 		case existing.Name == old && !placed:
+			f.Starred = existing.Starred
 			out = append(out, f)
 			placed = true
 		case existing.Name == f.Name || existing.Name == old:
