@@ -30,6 +30,8 @@ type fakeService struct {
 	boards      []model.Named
 	statuses    []model.BoardStatus
 	cacheClears int
+	closeReqs   []psa.CloseTicketRequest
+	closeErr    error
 }
 
 func (f *fakeService) record(call string) {
@@ -83,6 +85,18 @@ func (f *fakeService) Members(context.Context) ([]model.Member, error) {
 		{ID: 1, Identifier: "jdoe", FirstName: "Jane", LastName: "Doe"},
 		{ID: 2, Identifier: "bsmith", FirstName: "Bob", LastName: "Smith"},
 	}, nil
+}
+
+func (f *fakeService) ClosedBoardStatuses(_ context.Context, id int) ([]model.BoardStatus, error) {
+	f.record("closed-statuses:" + itoa(id))
+	return []model.BoardStatus{{ID: 91, Name: "Completed", ClosedStatus: true}, {ID: 92, Name: "Cancelled", ClosedStatus: true}}, nil
+}
+
+func (f *fakeService) CloseTicket(_ context.Context, r psa.CloseTicketRequest) error {
+	f.mu.Lock()
+	f.closeReqs = append(f.closeReqs, r)
+	f.mu.Unlock()
+	return f.closeErr
 }
 
 func (f *fakeService) SearchTickets(_ context.Context, q string) ([]model.Ticket, error) {
@@ -870,6 +884,136 @@ func TestFilterEditorCancel(t *testing.T) {
 	}
 	if got := h.svc.lastCall(); strings.HasPrefix(got, "custom:") {
 		t.Errorf("cancel applied a filter: %q", got)
+	}
+}
+
+// openCloseForm opens ticket 1001 and its close form.
+func openCloseForm(t *testing.T) *harness {
+	t.Helper()
+	h := newHarness(t, false)
+	h.svc.tickets[0].Board = model.Ref{ID: 3, Name: "Help Desk"}
+	h.svc.tickets[0].Info.LastUpdated = "2026-12-13T10:00:00Z"
+	h.key("enter")
+	h.key("x")
+	if h.m.screen != scrClose {
+		t.Fatalf("x: screen = %v, want close form", h.m.screen)
+	}
+	if got := h.svc.lastCall(); got != "closed-statuses:3" {
+		t.Fatalf("last call = %q, want closed-statuses:3", got)
+	}
+	h.requireView("Close ticket #1001", "Closed status", "Completed", "Time spent", "Resolution notes", "No emails are sent")
+	return h
+}
+
+func (h *harness) fillClose(status int, worked, notes string) {
+	for range status {
+		h.key("j")
+	}
+	h.key("enter")
+	h.typeText(worked)
+	h.key("enter")
+	h.typeText(notes)
+	h.key("enter")
+}
+
+func TestCloseTicket(t *testing.T) {
+	h := openCloseForm(t)
+	before := time.Now()
+	h.fillClose(1, "1h15m", "Removed the stale permission.")
+	h.requireView("Close ticket #1001?", "Status: Cancelled", "Time entry: 1h15m ending now, added to the resolution")
+	h.key("y")
+
+	if len(h.svc.closeReqs) != 1 {
+		t.Fatalf("close requests = %d\n%s", len(h.svc.closeReqs), h.view())
+	}
+	r := h.svc.closeReqs[0]
+	if r.TicketID != 1001 || r.StatusID != 92 || r.Notes != "Removed the stale permission." || r.LastUpdated != "2026-12-13T10:00:00Z" {
+		t.Errorf("request = %+v", r)
+	}
+	if r.End.Sub(r.Start) != 75*time.Minute || r.End.Before(before) {
+		t.Errorf("time = %v..%v", r.Start, r.End)
+	}
+	if h.m.screen != scrDetail || h.svc.lastCall() != "notes:1001" {
+		t.Errorf("after close: screen = %v, last call = %q (detail should reload)", h.m.screen, h.svc.lastCall())
+	}
+	h.requireView("Closed #1001 as Cancelled with 1h15m resolution time")
+}
+
+func TestCloseTicketCancelKeepsDraft(t *testing.T) {
+	h := openCloseForm(t)
+	h.fillClose(0, "30m", "Draft notes")
+	h.key("n")
+	if len(h.svc.closeReqs) != 0 || h.m.screen != scrDetail {
+		t.Fatalf("cancel sent %d requests, screen = %v", len(h.svc.closeReqs), h.m.screen)
+	}
+	h.requireView("Not closed; your notes are kept")
+
+	h.key("x")
+	h.requireView("Draft notes", "30m")
+}
+
+func TestCloseTicketValidation(t *testing.T) {
+	h := openCloseForm(t)
+	h.key("enter")
+	h.typeText("soon")
+	h.key("enter")
+	h.requireView("enter time like 30m, 1h15m, or 0.5")
+	if len(h.svc.closeReqs) != 0 {
+		t.Error("submitted with an invalid time")
+	}
+}
+
+func TestCloseTicketFailures(t *testing.T) {
+	t.Run("changed ticket keeps the draft", func(t *testing.T) {
+		h := openCloseForm(t)
+		h.svc.closeErr = psa.ErrTicketChanged
+		h.fillClose(0, "0.5", "Keep me")
+		h.key("y")
+		h.requireView("ticket was changed since you opened it", "your notes are kept")
+		h.key("x")
+		h.requireView("Keep me")
+	})
+	t.Run("partial close drops the draft", func(t *testing.T) {
+		h := openCloseForm(t)
+		h.svc.closeErr = &psa.PartialCloseError{TimeEntryID: 555, Err: errors.New("status not allowed")}
+		h.fillClose(0, "15m", "Partial")
+		h.key("y")
+		h.requireView("time entry 555 was added, but the status was not changed")
+		h.key("x")
+		if strings.Contains(h.view(), "Partial") {
+			t.Errorf("draft kept after the time entry was created:\n%s", h.view())
+		}
+	})
+}
+
+func TestCloseAlreadyClosedTicket(t *testing.T) {
+	h := newHarness(t, false)
+	h.svc.tickets[0].ClosedFlag = true
+	h.key("enter")
+	h.key("x")
+	if h.m.screen != scrDetail {
+		t.Errorf("x on a closed ticket opened screen %v", h.m.screen)
+	}
+	h.requireView("Ticket #1001 is already closed")
+}
+
+func TestParseWorked(t *testing.T) {
+	ok := map[string]time.Duration{
+		"30m": 30 * time.Minute, "1h15m": 75 * time.Minute, "0.5": 30 * time.Minute,
+		"1.25": 75 * time.Minute, " 2H ": 2 * time.Hour, "24h": 24 * time.Hour, "90s": 2 * time.Minute,
+	}
+	for in, want := range ok {
+		if got, err := parseWorked(in); err != nil || got != want {
+			t.Errorf("parseWorked(%q) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "soon", "0", "-1h", "20s", "25h", "1.5x"} {
+		if _, err := parseWorked(in); err == nil {
+			t.Errorf("parseWorked(%q) accepted", in)
+		}
+	}
+	if got := formatWorked(75 * time.Minute); got != "1h15m" {
+		t.Errorf("formatWorked = %q", got)
 	}
 }
 

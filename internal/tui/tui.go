@@ -33,6 +33,8 @@ type Service interface {
 	CustomTickets(ctx context.Context, f psa.TicketFilter) ([]model.Ticket, error)
 	Priorities(ctx context.Context) ([]model.Priority, error)
 	Members(ctx context.Context) ([]model.Member, error)
+	ClosedBoardStatuses(ctx context.Context, boardID int) ([]model.BoardStatus, error)
+	CloseTicket(ctx context.Context, r psa.CloseTicketRequest) error
 	Ticket(ctx context.Context, id int) (model.Ticket, error)
 	TicketNotes(ctx context.Context, id int) ([]model.Note, error)
 	Boards(ctx context.Context) ([]model.Named, error)
@@ -86,6 +88,7 @@ const (
 	scrPicker
 	scrPrompt
 	scrEditor
+	scrClose
 )
 
 // Model is the root Bubble Tea model.
@@ -103,13 +106,16 @@ type Model struct {
 	svc      Service
 	me       model.Member
 
-	setup   *setupForm
-	list    listModel
-	detail  detailModel
-	picker  pickerModel
-	prompt  promptModel
-	editor  editorModel
-	filters []state.Filter
+	setup  *setupForm
+	list   listModel
+	detail detailModel
+	picker pickerModel
+	prompt promptModel
+	editor editorModel
+	closer closeModel
+	// closeDrafts keeps unsent close-form values per ticket ID.
+	closeDrafts map[int]*closeValues
+	filters     []state.Filter
 	// prefs mirrors the saved preferences; savePrefs writes it.
 	prefs state.Prefs
 
@@ -121,13 +127,14 @@ type Model struct {
 // it connects with d.Config and d.PrivateKey.
 func New(d Deps) *Model {
 	m := &Model{
-		d:      d,
-		width:  80,
-		height: 24,
-		keys:   keys.Default(),
-		help:   help.New(),
-		list:   newListModel(state.View{Kind: state.ViewMine}),
-		detail: newDetailModel(),
+		d:           d,
+		width:       80,
+		height:      24,
+		keys:        keys.Default(),
+		help:        help.New(),
+		list:        newListModel(state.View{Kind: state.ViewMine}),
+		detail:      newDetailModel(),
+		closeDrafts: map[int]*closeValues{},
 	}
 	m.prefs = d.Prefs
 	m.prefs.BoardStatuses = maps.Clone(d.Prefs.BoardStatuses)
@@ -319,6 +326,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.picker.receiveBoards(msg)
 		return m, nil
 
+	case closeStatusesMsg:
+		return m, m.receiveCloseStatuses(msg)
+
+	case closeDoneMsg:
+		return m, m.receiveCloseDone(msg)
+
 	case editorDataMsg:
 		return m, m.receiveEditorData(msg)
 
@@ -338,7 +351,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key.Matches(msg, m.keys.ForceQuit) {
 			return m, tea.Quit
 		}
-		if m.screen != scrSetup && m.screen != scrPrompt && m.screen != scrEditor {
+		if m.screen != scrSetup && m.screen != scrPrompt && m.screen != scrEditor && m.screen != scrClose {
 			m.flash = ""
 			if key.Matches(msg, m.keys.Help) {
 				m.showHelp = !m.showHelp
@@ -361,6 +374,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updatePrompt(msg)
 	case scrEditor:
 		return m.updateEditor(msg)
+	case scrClose:
+		return m.updateClose(msg)
 	}
 	return m, nil
 }
@@ -423,6 +438,8 @@ func (m *Model) header() string {
 		sub = "setup"
 	case scrEditor:
 		sub = "filter editor"
+	case scrClose:
+		sub = "Close ticket #" + itoa(m.closer.ticket.ID)
 	case scrDetail:
 		sub = "Ticket #" + itoa(m.detail.id)
 	default:
@@ -455,10 +472,12 @@ func (m *Model) View() tea.View {
 		body = m.prompt.view(m.styles)
 	case scrEditor:
 		body = m.editor.view(m.styles)
+	case scrClose:
+		body = m.closer.view(m.styles)
 	}
 
 	var content string
-	if m.screen == scrSetup || m.screen == scrEditor {
+	if m.screen == scrSetup || m.screen == scrEditor || m.screen == scrClose {
 		// huh renders its own help.
 		content = m.header() + "\n\n" + body
 	} else {

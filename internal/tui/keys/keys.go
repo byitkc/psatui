@@ -29,6 +29,7 @@ type KeyMap struct {
 	OpenTicket   key.Binding
 	NewFilter    key.Binding
 	EditFilter   key.Binding
+	CloseTicket  key.Binding
 	Up           key.Binding
 	Down         key.Binding
 }
@@ -59,6 +60,7 @@ func Default() KeyMap {
 		OpenTicket:   key.NewBinding(key.WithKeys("#"), key.WithHelp("#", "open ticket #")),
 		NewFilter:    key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "filter editor")),
 		EditFilter:   key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit filter")),
+		CloseTicket:  key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "close ticket")),
 		Up:           key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
 		Down:         key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
 	}
@@ -99,10 +101,10 @@ func (k KeyMap) ListHelp(boardView bool) Help {
 // DetailHelp is the ticket detail's help.
 func (k KeyMap) DetailHelp() Help {
 	return Help{
-		Short: []key.Binding{k.Back, k.SortNotes, k.Refresh, k.Open, k.Copy, k.Help, k.Quit},
+		Short: []key.Binding{k.Back, k.CloseTicket, k.SortNotes, k.Refresh, k.Open, k.Copy, k.Help, k.Quit},
 		Full: [][]key.Binding{
 			{k.Up, k.Down, k.Back},
-			{k.SortNotes, k.Refresh, k.Open, k.Copy},
+			{k.CloseTicket, k.SortNotes, k.Refresh, k.Open, k.Copy},
 			{k.Help, k.Quit},
 		},
 	}
