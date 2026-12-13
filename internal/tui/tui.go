@@ -403,10 +403,13 @@ func (m *Model) currentHelp() keys.Help {
 	case scrDetail:
 		return m.keys.DetailHelp()
 	case scrPicker:
-		if m.picker.kind == pickStatus {
+		switch m.picker.kind {
+		case pickStatus:
 			return m.keys.StatusPickerHelp()
+		case pickBoard:
+			return m.keys.BoardPickerHelp(m.picker.searching)
 		}
-		return m.keys.PickerHelp(m.picker.kind == pickFilter)
+		return m.keys.PickerHelp()
 	case scrPrompt:
 		return m.keys.PromptHelp()
 	default:

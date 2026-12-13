@@ -59,6 +59,16 @@ func isSubsequence(q, s string) bool {
 // space-insensitive) match is returned alone; otherwise fuzzy matches are
 // returned best first, then by name.
 func matchBoards(query string, boards []model.Named) []model.Named {
+	found := searchBoards(query, boards)
+	if len(found) > 0 && rankBoard(found[0].Name, normalizeBoardName(query)) == rankExact {
+		return found[:1]
+	}
+	return found
+}
+
+// searchBoards returns every board matching query, best first, then by name.
+// An empty query matches nothing.
+func searchBoards(query string, boards []model.Named) []model.Named {
 	q := normalizeBoardName(query)
 	if q == "" {
 		return nil
@@ -69,11 +79,7 @@ func matchBoards(query string, boards []model.Named) []model.Named {
 	}
 	var found []ranked
 	for _, b := range boards {
-		r := rankBoard(b.Name, q)
-		if r == rankExact {
-			return []model.Named{b}
-		}
-		if r != rankNone {
+		if r := rankBoard(b.Name, q); r != rankNone {
 			found = append(found, ranked{b, r})
 		}
 	}

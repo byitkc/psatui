@@ -1121,6 +1121,50 @@ func TestBoardPickerAndSavedFilters(t *testing.T) {
 	h.requireView("No saved filters")
 }
 
+func TestBoardPickerSearch(t *testing.T) {
+	h := newHarness(t, false)
+	h.svc.boards = []model.Named{
+		{ID: 1, Name: "Approvals - Operations"},
+		{ID: 2, Name: "Help Desk"},
+		{ID: 3, Name: "Operations"},
+		{ID: 4, Name: "Projects"},
+	}
+	h.svc.statuses = []model.BoardStatus{{ID: 51, Name: "New"}}
+	h.key("b")
+	h.requireView("/ search")
+	h.key("/")
+	h.typeText("opera")
+	v := h.view()
+	if strings.Contains(v, "Help Desk") || strings.Contains(v, "Projects") {
+		t.Fatalf("search should hide non-matching boards:\n%s", v)
+	}
+	// Prefix match ranks above contains, and the exact name doesn't hide the rest.
+	if got := h.m.picker.names; !slices.Equal(got, []string{"Operations", "Approvals - Operations"}) {
+		t.Fatalf("rows = %q, want Operations then Approvals - Operations", got)
+	}
+	h.requireView("/ opera", "esc clear search")
+
+	// j is typed into the search, not used to move.
+	h.typeText("j")
+	h.requireView(`No boards match "operaj"`)
+	h.key("backspace")
+
+	h.send(tea.KeyPressMsg{Code: tea.KeyDown})
+	h.key("enter")
+	h.requireView("Open statuses on Approvals - Operations")
+	h.key("esc")
+
+	h.key("b")
+	h.key("/")
+	h.typeText("hdsk")
+	h.requireView("Help Desk")
+	h.key("esc")
+	h.requireView("Help Desk", "Projects", "Operations")
+	if h.m.picker.searching || h.m.screen != scrPicker {
+		t.Errorf("esc should clear the search and stay on the board list")
+	}
+}
+
 func TestBoardStatusSelection(t *testing.T) {
 	h := newHarness(t, false)
 	h.svc.boards = []model.Named{{ID: 3, Name: "Help Desk"}}

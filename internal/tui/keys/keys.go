@@ -112,12 +112,22 @@ func (k KeyMap) DetailHelp() Help {
 	}
 }
 
-// PickerHelp is the board / saved filter picker's help. deletable adds the
-// delete binding (saved filters).
-func (k KeyMap) PickerHelp(deletable bool) Help {
-	short := []key.Binding{k.Select, k.Back}
-	if deletable {
-		short = append(short, k.StarFilter, k.EditFilter, k.DeleteFilter)
+// PickerHelp is the saved filter picker's help.
+func (k KeyMap) PickerHelp() Help {
+	short := []key.Binding{k.Select, k.Back, k.StarFilter, k.EditFilter, k.DeleteFilter}
+	return Help{Short: short, Full: [][]key.Binding{short}}
+}
+
+// BoardPickerHelp is the board picker's help; searching shows the keys that
+// work while typing a search.
+func (k KeyMap) BoardPickerHelp(searching bool) Help {
+	short := []key.Binding{k.Select, k.Search, k.Back}
+	if searching {
+		short = []key.Binding{
+			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open board")),
+			key.NewBinding(key.WithKeys("up", "down"), key.WithHelp("↑/↓", "move")),
+			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "clear search")),
+		}
 	}
 	return Help{Short: short, Full: [][]key.Binding{short}}
 }
