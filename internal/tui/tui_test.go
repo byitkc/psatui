@@ -1,0 +1,475 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"image/color"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/byitkc/psatui/internal/config"
+	"github.com/byitkc/psatui/internal/psa/model"
+	"github.com/byitkc/psatui/internal/state"
+)
+
+// fakeService records calls and returns canned data.
+type fakeService struct {
+	mu          sync.Mutex
+	calls       []string
+	tickets     []model.Ticket
+	ticketsErr  error
+	notes       []model.Note
+	boards      []model.Named
+	cacheClears int
+}
+
+func (f *fakeService) record(call string) {
+	f.mu.Lock()
+	f.calls = append(f.calls, call)
+	f.mu.Unlock()
+}
+
+func (f *fakeService) Me() model.Member {
+	return model.Member{ID: 1, Identifier: "jdoe", FirstName: "Jane", LastName: "Doe"}
+}
+
+func (f *fakeService) MyTickets(context.Context) ([]model.Ticket, error) {
+	f.record("mine")
+	return f.tickets, f.ticketsErr
+}
+
+func (f *fakeService) BoardTickets(_ context.Context, id int) ([]model.Ticket, error) {
+	f.record("board:" + itoa(id))
+	return f.tickets, f.ticketsErr
+}
+
+func (f *fakeService) SearchTickets(_ context.Context, q string) ([]model.Ticket, error) {
+	f.record("search:" + q)
+	return f.tickets, f.ticketsErr
+}
+
+func (f *fakeService) Ticket(_ context.Context, id int) (model.Ticket, error) {
+	f.record("ticket:" + itoa(id))
+	for _, t := range f.tickets {
+		if t.ID == id {
+			return t, nil
+		}
+	}
+	return model.Ticket{}, errors.New("not found")
+}
+
+func (f *fakeService) TicketNotes(_ context.Context, id int) ([]model.Note, error) {
+	f.record("notes:" + itoa(id))
+	return f.notes, nil
+}
+
+func (f *fakeService) Boards(context.Context) ([]model.Named, error) {
+	f.record("boards")
+	return f.boards, nil
+}
+
+func (f *fakeService) ClearCache() error {
+	f.cacheClears++
+	return nil
+}
+func (f *fakeService) TicketURL(id int) string { return "https://psa.example/ticket/" + itoa(id) }
+
+func (f *fakeService) lastCall() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.calls) == 0 {
+		return ""
+	}
+	return f.calls[len(f.calls)-1]
+}
+
+type fakeFilters struct {
+	saved [][]state.Filter
+	load  []state.Filter
+}
+
+func (f *fakeFilters) Load() ([]state.Filter, error) { return f.load, nil }
+func (f *fakeFilters) Save(fs []state.Filter) error {
+	f.saved = append(f.saved, append([]state.Filter(nil), fs...))
+	return nil
+}
+
+var testCfg = config.Config{Site: "na.myconnectwise.net", CompanyID: "examplecorp", PublicKey: "pub", ClientID: "cid"}
+
+var sampleTickets = []model.Ticket{
+	{
+		ID: 1001, Summary: "Printer offline on 2nd floor", Company: model.Ref{Name: "Acme Corp"},
+		Status: model.Ref{Name: "New"}, Priority: model.Ref{Name: "P3"}, Board: model.Ref{Name: "Help Desk"},
+		Owner: &model.Ref{Identifier: "jdoe"}, Info: model.Info{DateEntered: "2026-12-01T14:00:00Z"},
+	},
+	{
+		ID: 1002, Summary: "New laptop for Bob", Company: model.Ref{Name: "Globex"},
+		Status: model.Ref{Name: "In Progress"}, Priority: model.Ref{Name: "P2"},
+	},
+}
+
+type harness struct {
+	t       *testing.T
+	m       *Model
+	svc     *fakeService
+	filters *fakeFilters
+	opened  []string
+	saved   []config.Config
+	connErr error
+	quit    bool
+}
+
+func newHarness(t *testing.T, needsSetup bool) *harness {
+	t.Helper()
+	h := &harness{t: t, svc: &fakeService{tickets: sampleTickets}, filters: &fakeFilters{}}
+	d := Deps{
+		Ctx:        context.Background(),
+		Config:     testCfg,
+		PrivateKey: "priv",
+		NeedsSetup: needsSetup,
+		Connect: func(_ context.Context, cfg config.Config, key string) (Service, error) {
+			if h.connErr != nil {
+				return nil, h.connErr
+			}
+			if cfg.CompanyID == "" || key == "" {
+				return nil, errors.New("missing credentials")
+			}
+			return h.svc, nil
+		},
+		SaveCredentials: func(cfg config.Config, key string) error {
+			h.saved = append(h.saved, cfg)
+			return nil
+		},
+		Filters: h.filters,
+		OpenURL: func(u string) error {
+			h.opened = append(h.opened, u)
+			return nil
+		},
+	}
+	h.m = New(d)
+	h.send(tea.WindowSizeMsg{Width: 120, Height: 30})
+	h.exec(h.m.Init())
+	return h
+}
+
+// exec runs cmd and feeds its message back into the model, like the Bubble Tea
+// runtime does. Commands that block (cursor blink timers) are abandoned after a
+// short wait, and feedback depth is capped so periodic messages cannot loop.
+func (h *harness) exec(cmd tea.Cmd) {
+	h.execDepth(cmd, 0)
+}
+
+func (h *harness) execDepth(cmd tea.Cmd, depth int) {
+	if cmd == nil || depth > 20 {
+		return
+	}
+	ch := make(chan tea.Msg, 1)
+	go func() { ch <- cmd() }()
+	var msg tea.Msg
+	select {
+	case msg = <-ch:
+	case <-time.After(100 * time.Millisecond):
+		return
+	}
+	switch msg := msg.(type) {
+	case tea.BatchMsg:
+		for _, c := range msg {
+			h.execDepth(c, depth+1)
+		}
+	case tea.QuitMsg:
+		h.quit = true
+	case nil:
+	default:
+		_, next := h.m.Update(msg)
+		h.execDepth(next, depth+1)
+	}
+}
+
+func (h *harness) send(msg tea.Msg) {
+	_, cmd := h.m.Update(msg)
+	h.exec(cmd)
+}
+
+func (h *harness) key(s string) {
+	var k tea.KeyPressMsg
+	switch s {
+	case "enter":
+		k = tea.KeyPressMsg{Code: tea.KeyEnter}
+	case "esc":
+		k = tea.KeyPressMsg{Code: tea.KeyEscape}
+	default:
+		r := []rune(s)[0]
+		k = tea.KeyPressMsg{Code: r, Text: s}
+	}
+	h.send(k)
+}
+
+func (h *harness) typeText(s string) {
+	for _, r := range s {
+		h.send(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+}
+
+func (h *harness) view() string {
+	return ansi.Strip(h.m.View().Content)
+}
+
+func (h *harness) requireView(substrs ...string) {
+	h.t.Helper()
+	v := h.view()
+	for _, s := range substrs {
+		if !strings.Contains(v, s) {
+			h.t.Fatalf("view missing %q:\n%s", s, v)
+		}
+	}
+}
+
+func TestStartsOnSetupWithoutConfig(t *testing.T) {
+	h := newHarness(t, true)
+	if h.m.screen != scrSetup {
+		t.Fatalf("screen = %v, want setup", h.m.screen)
+	}
+	h.requireView("Connect to ConnectWise PSA", "Private key", "OS keyring")
+}
+
+func TestConnectsAndShowsMyTickets(t *testing.T) {
+	h := newHarness(t, false)
+	if h.m.screen != scrList {
+		t.Fatalf("screen = %v, want list", h.m.screen)
+	}
+	if h.svc.lastCall() != "mine" {
+		t.Errorf("last call = %q, want mine", h.svc.lastCall())
+	}
+	h.requireView("My tickets", "Jane Doe (jdoe)", "1001", "Printer offline", "Acme Corp", "Globex")
+	if !h.m.View().AltScreen {
+		t.Error("view does not use the alt screen")
+	}
+}
+
+func TestConnectFailureReturnsToSetupWithError(t *testing.T) {
+	h := newHarnessWithConnErr(t, errors.New("401 Unauthorized"))
+	if h.m.screen != scrSetup {
+		t.Fatalf("screen = %v, want setup", h.m.screen)
+	}
+	h.requireView("Could not connect: 401 Unauthorized")
+}
+
+func newHarnessWithConnErr(t *testing.T, err error) *harness {
+	t.Helper()
+	h := &harness{t: t, svc: &fakeService{tickets: sampleTickets}, filters: &fakeFilters{}, connErr: err}
+	h.m = New(Deps{
+		Ctx:        context.Background(),
+		Config:     testCfg,
+		PrivateKey: "priv",
+		Connect: func(context.Context, config.Config, string) (Service, error) {
+			return nil, h.connErr
+		},
+		SaveCredentials: func(config.Config, string) error { return nil },
+		Filters:         h.filters,
+		OpenURL:         func(string) error { return nil },
+	})
+	h.send(tea.WindowSizeMsg{Width: 120, Height: 30})
+	h.exec(h.m.Init())
+	return h
+}
+
+func TestSetupSubmitConnectsAndSavesCredentials(t *testing.T) {
+	h := newHarness(t, true)
+	// Fields are prefilled from Deps; accept each one.
+	for range 5 {
+		h.key("enter")
+		if h.m.screen != scrSetup {
+			break
+		}
+	}
+	if h.m.screen != scrList {
+		t.Fatalf("screen = %v after submitting setup, want list\n%s", h.m.screen, h.view())
+	}
+	if len(h.saved) != 1 || h.saved[0].CompanyID != "examplecorp" {
+		t.Errorf("saved credentials = %+v", h.saved)
+	}
+	h.requireView("Connected and saved credentials")
+}
+
+func TestOpenDetailAndBack(t *testing.T) {
+	h := newHarness(t, false)
+	h.svc.notes = []model.Note{
+		{
+			Text: "User reports the printer shows offline.", DetailDescriptionFlag: true,
+			Contact: &model.Ref{Name: "Pat User"}, Info: model.Info{DateEntered: "2026-12-01T14:00:00Z"},
+		},
+		{
+			Text: "Power cycled the printer.", TimeStart: "2026-12-01T15:00:00Z", TimeEnd: "2026-12-01T15:30:00Z",
+			Member: &model.Ref{Name: "Jane Doe"},
+		},
+	}
+	h.key("enter")
+	if h.m.screen != scrDetail {
+		t.Fatalf("screen = %v, want detail", h.m.screen)
+	}
+	if h.svc.lastCall() != "notes:1001" {
+		t.Errorf("last call = %q", h.svc.lastCall())
+	}
+	h.requireView("Ticket #1001", "#1001 Printer offline on 2nd floor", "Help Desk", "Discussion · Pat User",
+		"User reports the printer", "Time · Jane Doe", "Power cycled")
+
+	h.key("esc")
+	if h.m.screen != scrList {
+		t.Errorf("esc: screen = %v, want list", h.m.screen)
+	}
+}
+
+func TestSearch(t *testing.T) {
+	h := newHarness(t, false)
+	h.key("/")
+	if h.m.screen != scrPrompt {
+		t.Fatalf("screen = %v, want prompt", h.m.screen)
+	}
+	h.typeText("printer")
+	h.key("enter")
+	if got := h.svc.lastCall(); got != "search:printer" {
+		t.Errorf("last call = %q", got)
+	}
+	h.requireView("Search: printer", "1001")
+}
+
+func TestSearchPromptEscapeCancels(t *testing.T) {
+	h := newHarness(t, false)
+	h.key("/")
+	h.typeText("q")
+	h.key("esc")
+	if h.m.screen != scrList || h.quit {
+		t.Errorf("screen = %v, quit = %v; typing q in the prompt must not quit", h.m.screen, h.quit)
+	}
+}
+
+func TestBoardPickerAndSavedFilters(t *testing.T) {
+	h := newHarness(t, false)
+	h.svc.boards = []model.Named{{ID: 3, Name: "Help Desk"}, {ID: 7, Name: "Projects"}}
+
+	h.key("b")
+	h.requireView("Help Desk", "Projects")
+	h.key("j")
+	h.key("enter")
+	if got := h.svc.lastCall(); got != "board:7" {
+		t.Fatalf("last call = %q, want board:7", got)
+	}
+	h.requireView("Board: Projects")
+
+	// Save the board view under a custom name.
+	h.key("s")
+	for range len("Board: Projects") {
+		h.send(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+	h.typeText("Proj")
+	h.key("enter")
+	if len(h.filters.saved) != 1 {
+		t.Fatalf("saves = %d, want 1", len(h.filters.saved))
+	}
+	f := h.filters.saved[0][0]
+	if f.Name != "Proj" || f.Kind != state.ViewBoard || f.BoardID != 7 {
+		t.Errorf("saved filter = %+v", f)
+	}
+
+	// Back to my tickets, then apply the saved filter.
+	h.key("m")
+	h.key("f")
+	h.requireView("Proj  (Board: Projects)")
+	h.key("enter")
+	if got := h.svc.lastCall(); got != "board:7" {
+		t.Errorf("applying filter: last call = %q", got)
+	}
+
+	// Delete it.
+	h.key("f")
+	h.key("d")
+	if got := h.filters.saved[len(h.filters.saved)-1]; len(got) != 0 {
+		t.Errorf("after delete saved = %+v", got)
+	}
+	h.requireView("No saved filters")
+}
+
+func TestLoadErrorAndRetry(t *testing.T) {
+	h := newHarness(t, false)
+	h.svc.ticketsErr = errors.New("psa down")
+	h.key("r")
+	h.requireView("Could not load tickets: psa down", "Press r to retry")
+
+	h.svc.ticketsErr = nil
+	h.key("r")
+	h.requireView("Printer offline")
+}
+
+func TestEmptyList(t *testing.T) {
+	h := newHarness(t, false)
+	h.svc.tickets = nil
+	h.key("r")
+	h.requireView("No tickets in My tickets.")
+}
+
+func TestStaleResponseIgnored(t *testing.T) {
+	h := newHarness(t, false)
+	h.m.list.seq = 5
+	h.send(ticketsMsg{seq: 4, tickets: []model.Ticket{{ID: 9, Summary: "stale"}}})
+	if strings.Contains(h.view(), "stale") {
+		t.Error("stale response replaced the list")
+	}
+}
+
+func TestOpenCopyAndClearCache(t *testing.T) {
+	h := newHarness(t, false)
+
+	h.key("o")
+	if len(h.opened) != 1 || h.opened[0] != "https://psa.example/ticket/1001" {
+		t.Errorf("opened = %v", h.opened)
+	}
+	h.requireView("Opened #1001 in browser")
+
+	_, cmd := h.m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	if cmd == nil {
+		t.Error("copy returned no clipboard command")
+	}
+	h.requireView("Copied link to #1001")
+
+	h.send(tea.KeyPressMsg{Code: 'C', Text: "C"})
+	if h.svc.cacheClears != 1 {
+		t.Errorf("cache clears = %d", h.svc.cacheClears)
+	}
+	h.requireView("Cache cleared")
+}
+
+func TestHelpToggleAndQuit(t *testing.T) {
+	h := newHarness(t, false)
+	h.key("?")
+	h.requireView("save filter", "clear cache", "open in browser")
+	h.key("q")
+	if !h.quit {
+		t.Error("q did not quit")
+	}
+}
+
+func TestThemeFollowsBackground(t *testing.T) {
+	h := newHarness(t, false)
+	h.send(tea.BackgroundColorMsg{Color: color.White})
+	if h.m.styles.IsDark {
+		t.Error("white background: styles are dark")
+	}
+	h.send(tea.BackgroundColorMsg{Color: color.Black})
+	if !h.m.styles.IsDark {
+		t.Error("black background: styles are light")
+	}
+}
+
+func TestSmallWindowStillRenders(t *testing.T) {
+	h := newHarness(t, false)
+	h.send(tea.WindowSizeMsg{Width: 80, Height: 24})
+	lines := strings.Split(h.view(), "\n")
+	if len(lines) > 24 {
+		t.Errorf("view is %d lines at 80x24", len(lines))
+	}
+}

@@ -110,5 +110,5 @@ Upstream references (read these before using an unfamiliar API):
 ## Testing
 
 - `internal/psa`: table-driven tests for condition escaping, pagination, error mapping, and patch building.
-- TUI: golden tests for each screen's main states with `github.com/charmbracelet/x/exp/teatest/v2`. Start programs with `tea.WithWindowSize(80, 24)` and a fixed `tea.WithColorProfile(...)` so output is deterministic. Update goldens only when the change is intended.
-- teatest v2 has no tagged release (pseudo-versions only). Pin the version in `go.mod` and upgrade it deliberately.
+- TUI: `internal/tui/tui_test.go` drives the root model through `Update` with a fake `Service` and asserts on the ANSI-stripped `View()` for each screen's main states (loading, error, empty, populated). Extend the harness there; do not start a real `tea.Program` in tests.
+- If full-screen golden snapshots are added later, use `github.com/charmbracelet/x/exp/teatest/v2` with `tea.WithWindowSize(80, 24)` and a fixed `tea.WithColorProfile(...)`. It has no tagged release, so pin the pseudo-version and upgrade deliberately.

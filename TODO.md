@@ -2,32 +2,32 @@
 
 ## Setup
 
-- [ ] Add Charm v2 dependencies (`charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`, `charm.land/bubbles/v2`, `charm.land/huh/v2`)
-- [ ] Decide how `clientId` is supplied (ldflags or config)
+- [x] Add Charm v2 dependencies (`charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`, `charm.land/bubbles/v2`, `charm.land/huh/v2`)
+- [x] Decide how `clientId` is supplied (config.yaml)
 - [ ] Register a `clientId` at developer.connectwise.com
-- [ ] Scaffold `cmd/psatui` and `internal/` package layout
+- [x] Scaffold `cmd/psatui` and `internal/` package layout
 - [x] Add govulncheck GitHub Action (PRs + scheduled)
 - [x] Add GoReleaser config and tag-triggered release workflow
 
 ## Phase 1: Read-only
 
-- [ ] Paths: `internal/paths` with adrg/xdg for config, state, and cache
-- [ ] Config: config file and private key in OS keyring
-- [ ] PSA client: auth headers, codebase lookup, typed errors, 429 backoff, redacted logging
-- [ ] PSA client: conditions builder with escaping
-- [ ] PSA client: pagination
-- [ ] Lookup cache for boards, statuses, priorities, members (on disk, with expiry)
-- [ ] `psatui cache clear` command and TUI key
-- [ ] First-run setup screen with connection test (`/system/info`)
-- [ ] "My tickets" view (open, owner or resource is me)
-- [ ] Board view
-- [ ] Saved filters
-- [ ] Ticket detail: header fields, description, notes and time entries (`/allNotes`)
-- [ ] Search by ticket number, summary, or company
-- [ ] Refresh (`r`) and help (`?`) keybindings
-- [ ] Light/dark theme from `tea.BackgroundColorMsg`
-- [ ] Open ticket in browser
-- [ ] Copy ticket link
+- [x] Paths: `internal/paths` with adrg/xdg for config, state, and cache
+- [x] Config: config file and private key in OS keyring
+- [x] PSA client: auth headers, codebase lookup, typed errors, 429 backoff, redacted logging
+- [x] PSA client: conditions builder with escaping
+- [x] PSA client: pagination
+- [x] Lookup cache for boards, statuses, priorities, members (on disk, with expiry)
+- [x] `psatui cache clear` command and TUI key
+- [x] First-run setup screen with connection test (`/system/info`)
+- [x] "My tickets" view (open, owner or resource is me)
+- [x] Board view
+- [x] Saved filters
+- [x] Ticket detail: header fields, description, notes and time entries (`/allNotes`)
+- [x] Search by ticket number, summary, or company
+- [x] Refresh (`r`) and help (`?`) keybindings
+- [x] Light/dark theme from `tea.BackgroundColorMsg`
+- [x] Open ticket in browser
+- [x] Copy ticket link
 
 ## Phase 2: Changes
 

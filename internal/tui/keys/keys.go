@@ -1,0 +1,104 @@
+// Package keys holds every key binding PSATUI uses and the per-screen help
+// groupings.
+package keys
+
+import "charm.land/bubbles/v2/key"
+
+// KeyMap is every binding in the app.
+type KeyMap struct {
+	Quit         key.Binding
+	ForceQuit    key.Binding
+	Help         key.Binding
+	Back         key.Binding
+	Select       key.Binding
+	Refresh      key.Binding
+	Mine         key.Binding
+	Boards       key.Binding
+	Search       key.Binding
+	Filters      key.Binding
+	SaveFilter   key.Binding
+	DeleteFilter key.Binding
+	Open         key.Binding
+	Copy         key.Binding
+	ClearCache   key.Binding
+	Up           key.Binding
+	Down         key.Binding
+}
+
+// Default returns the app's key bindings.
+func Default() KeyMap {
+	return KeyMap{
+		Quit:         key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit")),
+		ForceQuit:    key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
+		Help:         key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
+		Back:         key.NewBinding(key.WithKeys("esc", "backspace"), key.WithHelp("esc", "back")),
+		Select:       key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
+		Refresh:      key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")),
+		Mine:         key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "my tickets")),
+		Boards:       key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "boards")),
+		Search:       key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
+		Filters:      key.NewBinding(key.WithKeys("f"), key.WithHelp("f", "saved filters")),
+		SaveFilter:   key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "save filter")),
+		DeleteFilter: key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete filter")),
+		Open:         key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open in browser")),
+		Copy:         key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "copy link")),
+		ClearCache:   key.NewBinding(key.WithKeys("C"), key.WithHelp("C", "clear cache")),
+		Up:           key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
+		Down:         key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
+	}
+}
+
+// Help is a help.KeyMap for one screen.
+type Help struct {
+	Short []key.Binding
+	Full  [][]key.Binding
+}
+
+// ShortHelp implements help.KeyMap.
+func (h Help) ShortHelp() []key.Binding { return h.Short }
+
+// FullHelp implements help.KeyMap.
+func (h Help) FullHelp() [][]key.Binding { return h.Full }
+
+// ListHelp is the ticket list's help.
+func (k KeyMap) ListHelp() Help {
+	return Help{
+		Short: []key.Binding{k.Select, k.Search, k.Boards, k.Mine, k.Refresh, k.Help, k.Quit},
+		Full: [][]key.Binding{
+			{k.Up, k.Down, k.Select, k.Refresh},
+			{k.Mine, k.Boards, k.Search},
+			{k.Filters, k.SaveFilter},
+			{k.Open, k.Copy, k.ClearCache},
+			{k.Help, k.Quit},
+		},
+	}
+}
+
+// DetailHelp is the ticket detail's help.
+func (k KeyMap) DetailHelp() Help {
+	return Help{
+		Short: []key.Binding{k.Back, k.Refresh, k.Open, k.Copy, k.Help, k.Quit},
+		Full: [][]key.Binding{
+			{k.Up, k.Down, k.Back},
+			{k.Refresh, k.Open, k.Copy},
+			{k.Help, k.Quit},
+		},
+	}
+}
+
+// PickerHelp is the board / saved filter picker's help. deletable adds the
+// delete binding (saved filters).
+func (k KeyMap) PickerHelp(deletable bool) Help {
+	short := []key.Binding{k.Select, k.Back}
+	if deletable {
+		short = append(short, k.DeleteFilter)
+	}
+	return Help{Short: short, Full: [][]key.Binding{short}}
+}
+
+// PromptHelp is the text prompt's help.
+func (k KeyMap) PromptHelp() Help {
+	enter := key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "confirm"))
+	esc := key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel"))
+	return Help{Short: []key.Binding{enter, esc}, Full: [][]key.Binding{{enter, esc}}}
+}
