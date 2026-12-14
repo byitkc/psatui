@@ -60,6 +60,9 @@ func (m *markdownRenderer) render(text string, width int, isDark bool) string {
 		r, err := glamour.NewTermRenderer(
 			glamour.WithStyles(markdownStyle(isDark)),
 			glamour.WithWordWrap(width),
+			// PSA shows every newline in a note as a line break, so a
+			// paragraph's lines must not be joined (Markdown soft breaks).
+			glamour.WithPreservedNewLines(),
 		)
 		if err != nil {
 			return text
