@@ -124,3 +124,18 @@ func TestDetailRendersMarkdownNotes(t *testing.T) {
 		}
 	}
 }
+
+func TestDetailScrollsThreeLines(t *testing.T) {
+	h := newHarness(t, false)
+	h.svc.notes = []model.Note{{Text: strings.Repeat("line\n", 200), TimeStart: "2026-12-02T10:00:00Z"}}
+	h.key("enter")
+	for _, step := range []struct {
+		key  string
+		want int
+	}{{"down", 3}, {"j", 6}, {"up", 3}, {"k", 0}, {"k", 0}} {
+		h.key(step.key)
+		if got := h.m.detail.vp.YOffset(); got != step.want {
+			t.Errorf("after %s: offset = %d, want %d", step.key, got, step.want)
+		}
+	}
+}
