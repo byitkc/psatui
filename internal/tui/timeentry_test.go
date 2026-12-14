@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,31 +39,31 @@ func (h *harness) keys(ks ...string) {
 	}
 }
 
-func (h *harness) enters(n int) {
+func (h *harness) tabs(n int) {
 	for range n {
-		h.key("enter")
+		h.key("tab")
 	}
 }
 
 // fillTime goes through the four pages: status moves the Ticket Status select
 // right that many times, emailCc selects Cc and types it.
 func (h *harness) fillTime(status int, end, notes, cc string) {
-	h.enters(7) // Date, Overnight, Work Role, Agreement, Member, Location, Department
+	h.tabs(7) // Date, Overnight, Work Role, Agreement, Member, Location, Department
 	for range status {
 		h.key("right")
 	}
-	h.enters(2)    // Ticket Status, Add notes to
-	h.key("enter") // Start Time
+	h.tabs(2)    // Ticket Status, Add notes to
+	h.key("tab") // Start Time
 	h.typeText(end)
-	h.enters(4) // End Time, Deduct, Work Type, Billable
+	h.tabs(4) // End Time, Deduct, Work Type, Billable
 	h.typeText(notes)
-	h.enters(2) // Notes, Internal Time Note
+	h.tabs(2) // Notes, Internal Time Note
 	if cc != "" {
 		h.key("x")
 	}
-	h.key("enter") // Email notes to
+	h.key("tab") // Email notes to
 	h.typeText(cc)
-	h.key("enter") // Cc
+	h.key("tab") // Cc
 }
 
 func TestTimeEntry(t *testing.T) {
@@ -70,18 +71,18 @@ func TestTimeEntry(t *testing.T) {
 	h.requireView("Time entry #1001", "Overview", "Charge To: Acme Corp / 1001 - Printer offline on 2nd floor",
 		"Date:", "Mon 12/14/2026", "Work Role:", "Support Engineer - Tier 3", "Ticket Status:", "Assigned")
 
-	h.enters(9)
+	h.tabs(9)
 	h.requireView("Time Details", "Start Time:", "9:00 AM")
-	h.key("enter")
+	h.key("tab")
 	h.typeText("10:15 AM")
-	h.key("enter")
+	h.key("tab")
 	h.requireView("Actual Hrs:", "1.25")
-	h.enters(3)
+	h.tabs(3)
 	h.requireView("Notes:", "Internal Time Note:")
 	h.typeText("Replaced the toner.")
-	h.enters(2)
+	h.tabs(2)
 	h.requireView("Send Notes as Email", "Email notes to:", "Cc")
-	h.enters(2)
+	h.tabs(2)
 	h.requireView("Save time entry on #1001?", "Member: Jane Doe", "1.25 hrs", "Do Not Bill",
 		"Notes added to: Internal", "No emails are sent.")
 	h.key("y")
@@ -110,13 +111,59 @@ func TestTimeEntry(t *testing.T) {
 	h.requireView("Added 1.25 hrs to #1001")
 }
 
+func TestTimeEntryEnterSelectsTabMoves(t *testing.T) {
+	h := openTimeForm(t)
+	v := h.m.timeEntry.values
+	h.key("enter") // on Date: does nothing
+	h.key("enter")
+	h.key("tab")   // to Overnight
+	h.key("enter") // toggles it
+	if !v.overnight {
+		t.Fatal("enter did not toggle Overnight")
+	}
+	h.key("space")
+	if v.overnight {
+		t.Fatal("space did not toggle Overnight back")
+	}
+	h.key("y") // y/n would jump to the next field; they are off here
+	if v.overnight {
+		t.Error("y set Overnight")
+	}
+	h.tabs(7)      // Work Role, Agreement, Member, Location, Department, Ticket Status, Add notes to
+	h.key("enter") // Add notes to: toggles Discussion
+	h.key("down")
+	h.key("space")            // and Internal off
+	h.requireView("Overview") // enter never left page 1
+	h.tabs(4)                 // to Start, End; a blank End keeps it there
+	if want := []string{noteDiscussion}; !slices.Equal(v.noteTargets, want) {
+		t.Errorf("note targets = %v, want %v", v.noteTargets, want)
+	}
+	h.requireView("End Time:")
+	if h.m.timeEntry.step != 1 || len(h.svc.timeReqs) != 0 {
+		t.Errorf("enter submitted: step = %d, requests = %d", h.m.timeEntry.step, len(h.svc.timeReqs))
+	}
+}
+
+func TestTimeEntryEnterInNotesIsNewLine(t *testing.T) {
+	h := openTimeForm(t)
+	h.tabs(10)
+	h.typeText("10:15 AM")
+	h.tabs(4)
+	h.typeText("first")
+	h.key("enter")
+	h.typeText("second")
+	if got := h.m.timeEntry.values.notes; got != "first\nsecond" {
+		t.Errorf("notes = %q, want a new line from enter", got)
+	}
+}
+
 func TestTimeEntryValidation(t *testing.T) {
 	h := openTimeForm(t)
-	h.enters(10)
+	h.tabs(10)
 	h.typeText("8:00 AM")
-	h.key("enter")
+	h.key("tab")
 	h.requireView("end time must be after start time")
-	h.enters(20)
+	h.tabs(20)
 	if len(h.svc.timeReqs) != 0 {
 		t.Error("submitted with an end before the start")
 	}

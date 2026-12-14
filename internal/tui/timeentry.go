@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 
@@ -288,6 +289,29 @@ func (m *Model) fitTimeForm() tea.Cmd {
 	return cmd
 }
 
+// timeFormKeyMap moves between fields only with tab and shift+tab. Enter and
+// space act on the focused field: they toggle Overnight and the multi-select
+// options, and enter starts a new line in the notes. Elsewhere enter does
+// nothing, so it never skips a field.
+func timeFormKeyMap() *huh.KeyMap {
+	km := huh.NewDefaultKeyMap()
+	next := key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "next"))
+	submit := key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "next page"))
+	km.Input.Next, km.Input.Submit = next, submit
+	km.Select.Next, km.Select.Submit = next, submit
+	km.MultiSelect.Next, km.MultiSelect.Submit = next, submit
+	km.MultiSelect.Toggle = key.NewBinding(key.WithKeys("space", "enter", "x"), key.WithHelp("space/enter", "toggle"))
+	km.Note.Next, km.Note.Submit = next, submit
+	km.Text.Next, km.Text.Submit = next, submit
+	km.Text.NewLine = key.NewBinding(key.WithKeys("enter", "alt+enter", "ctrl+j"), key.WithHelp("enter", "new line"))
+	km.Confirm.Next, km.Confirm.Submit = next, submit
+	km.Confirm.Toggle = key.NewBinding(key.WithKeys("space", "enter", "left", "right", "h", "l"), key.WithHelp("space/enter", "toggle"))
+	// y/n would set Overnight and jump to the next field.
+	km.Confirm.Accept.SetEnabled(false)
+	km.Confirm.Reject.SetEnabled(false)
+	return km
+}
+
 // namedOptions lists items, with a leading (placeholder, 0) option when
 // *current is not one of them (it is reset to 0 then).
 func namedOptions(items []model.Named, current *int, placeholder string) []huh.Option[int] {
@@ -516,7 +540,7 @@ func (m *Model) timeDetailsForm() tea.Cmd {
 				}
 				return validCc(s)
 			})),
-	).WithLayout(huh.LayoutColumns(2))
+	).WithLayout(huh.LayoutColumns(2)).WithKeyMap(timeFormKeyMap())
 	return m.setTimeForm(form)
 }
 
