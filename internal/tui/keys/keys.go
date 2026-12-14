@@ -40,10 +40,10 @@ type KeyMap struct {
 // Default returns the app's key bindings.
 func Default() KeyMap {
 	return KeyMap{
-		Quit:         key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit")),
+		Quit:         key.NewBinding(key.WithKeys("Q"), key.WithHelp("Q", "quit")),
 		ForceQuit:    key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
 		Help:         key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
-		Back:         key.NewBinding(key.WithKeys("esc", "backspace"), key.WithHelp("esc", "back")),
+		Back:         key.NewBinding(key.WithKeys("esc", "backspace", "q"), key.WithHelp("esc/q", "back")),
 		Select:       key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
 		Refresh:      key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")),
 		Mine:         key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "my tickets")),

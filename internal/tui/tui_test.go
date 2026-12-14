@@ -1469,9 +1469,18 @@ func TestHelpToggleAndQuit(t *testing.T) {
 	h := newHarness(t, false)
 	h.key("?")
 	h.requireView("save filter", "clear cache", "open in browser")
+	h.key("enter")
 	h.key("q")
+	if h.quit || h.m.screen != scrList {
+		t.Errorf("q in detail: quit = %v, screen = %v; want back to the list", h.quit, h.m.screen)
+	}
+	h.key("q")
+	if h.quit {
+		t.Error("lowercase q quit")
+	}
+	h.key("Q")
 	if !h.quit {
-		t.Error("q did not quit")
+		t.Error("Q did not quit")
 	}
 }
 
