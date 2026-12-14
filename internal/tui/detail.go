@@ -59,6 +59,10 @@ func (d *detailModel) receive(msg detailMsg) {
 	d.notes = msg.notes
 }
 
+// detailScrollStep is how many lines up, down, j, k, and the mouse wheel
+// scroll the ticket detail.
+const detailScrollStep = 3
+
 // render rebuilds the viewport content for width.
 func (d *detailModel) render(st theme.Styles, width int) {
 	if d.ticket == nil {
@@ -303,6 +307,8 @@ func (m *Model) updateDetail(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.loadDetail()
 		case key.Matches(k, m.keys.CloseTicket):
 			return m, m.openClose()
+		case key.Matches(k, m.keys.TimeEntry):
+			return m, m.openTimeEntry()
 		case key.Matches(k, m.keys.SortNotes):
 			m.detail.newestFirst = !m.detail.newestFirst
 			m.detail.render(m.styles, m.width)
@@ -312,6 +318,14 @@ func (m *Model) updateDetail(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.openInBrowser(m.detail.id)
 		case key.Matches(k, m.keys.Copy):
 			return m, m.copyLink(m.detail.id)
+		// The mouse isn't captured, so terminals turn the wheel into up and
+		// down keys; one line per key scrolls slowly.
+		case key.Matches(k, m.detail.vp.KeyMap.Down):
+			m.detail.vp.ScrollDown(detailScrollStep)
+			return m, nil
+		case key.Matches(k, m.detail.vp.KeyMap.Up):
+			m.detail.vp.ScrollUp(detailScrollStep)
+			return m, nil
 		}
 	}
 	var cmd tea.Cmd

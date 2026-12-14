@@ -32,7 +32,7 @@ Full layout in `PLAN.md` (Storage layout). Rules:
 - NEVER hard-code `~/.config`, `~/.cache`, `os.UserConfigDir`, or similar; go through `internal/paths` (adrg/xdg). The team runs Linux, macOS, and Windows.
 - Config: `psatui/config.yaml`. State: `psatui/state/`. Cache: `psatui/cache/`. Keep the `state/` and `cache/` subfolders; on macOS and Windows config and state share a base dir.
 - Private key: OS keyring only.
-- NEVER persist ticket details, notes, time entries, companies, or contacts. Cache only PSA setup data (codebase, boards, statuses, types, priorities, members) with an expiry.
+- NEVER persist ticket details, notes, time entries, companies, or contacts. Cache only PSA setup data (codebase, boards, statuses, types, priorities, members, work roles, work types, locations, departments) with an expiry.
 - Directories `0700`, files `0600`, atomic writes (temp file + rename). Treat a corrupt cache file as a miss.
 
 ## API reference

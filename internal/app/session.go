@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/byitkc/psatui/internal/config"
 	"github.com/byitkc/psatui/internal/psa"
@@ -109,29 +110,103 @@ func (s *Session) ClosedBoardStatuses(ctx context.Context, boardID int) ([]model
 // sets the closed status. It first re-reads the ticket and returns
 // psa.ErrTicketChanged if it was updated since r.LastUpdated. If the status
 // change fails after the time entry was added, it returns
-// *psa.PartialCloseError.
+// *psa.StatusNotChangedError.
 func (s *Session) CloseTicket(ctx context.Context, r psa.CloseTicketRequest) error {
-	current, err := s.client.Ticket(ctx, r.TicketID)
-	if err != nil {
-		return fmt.Errorf("re-read ticket: %w", err)
-	}
-	if current.Info.LastUpdated != r.LastUpdated {
-		return psa.ErrTicketChanged
-	}
-	entryID, err := s.client.AddResolutionTimeEntry(ctx, psa.ResolutionTimeEntry{
-		TicketID: r.TicketID,
-		MemberID: s.me.ID,
-		Start:    r.Start,
-		End:      r.End,
-		Notes:    r.Notes,
+	return s.AddTimeEntry(ctx, psa.TimeEntryRequest{
+		Entry: psa.TimeEntry{
+			TicketID:        r.TicketID,
+			MemberID:        s.me.ID,
+			Start:           r.Start,
+			End:             r.End,
+			Notes:           r.Notes,
+			AddToResolution: true,
+		},
+		StatusID:    r.StatusID,
+		LastUpdated: r.LastUpdated,
 	})
+}
+
+// AddTimeEntry adds r.Entry and, when r.StatusID is set, then changes the
+// ticket's status. A status change first re-reads the ticket and returns
+// psa.ErrTicketChanged if it was updated since r.LastUpdated; if the status
+// change fails after the time entry was added, it returns
+// *psa.StatusNotChangedError. Without a status change it only adds the entry,
+// which overwrites nothing on the ticket.
+func (s *Session) AddTimeEntry(ctx context.Context, r psa.TimeEntryRequest) error {
+	if r.StatusID != 0 {
+		current, err := s.client.Ticket(ctx, r.Entry.TicketID)
+		if err != nil {
+			return fmt.Errorf("re-read ticket: %w", err)
+		}
+		if current.Info.LastUpdated != r.LastUpdated {
+			return psa.ErrTicketChanged
+		}
+	}
+	entryID, err := s.client.AddTimeEntry(ctx, r.Entry)
 	if err != nil {
 		return fmt.Errorf("add time entry: %w", err)
 	}
-	if err := s.client.SetTicketStatus(ctx, r.TicketID, r.StatusID); err != nil {
-		return &psa.PartialCloseError{TimeEntryID: entryID, Err: err}
+	if r.StatusID != 0 {
+		if err := s.client.SetTicketStatus(ctx, r.Entry.TicketID, r.StatusID); err != nil {
+			return &psa.StatusNotChangedError{TimeEntryID: entryID, Err: err}
+		}
 	}
 	return nil
+}
+
+// TimeEntrySetup loads what the time entry form for t needs: cached setup
+// lookups, the company's active agreements, and PSA's prefilled defaults
+// (falling back to the ticket's own values).
+func (s *Session) TimeEntrySetup(ctx context.Context, t model.Ticket) (psa.TimeEntrySetup, error) {
+	var setup psa.TimeEntrySetup
+	var err error
+	if setup.WorkRoles, err = s.lookups.WorkRoles(ctx); err != nil {
+		return setup, fmt.Errorf("work roles: %w", err)
+	}
+	if setup.WorkTypes, err = s.lookups.WorkTypes(ctx); err != nil {
+		return setup, fmt.Errorf("work types: %w", err)
+	}
+	if setup.Locations, err = s.lookups.Locations(ctx); err != nil {
+		return setup, fmt.Errorf("locations: %w", err)
+	}
+	if setup.Departments, err = s.lookups.Departments(ctx); err != nil {
+		return setup, fmt.Errorf("departments: %w", err)
+	}
+	if setup.Members, err = s.lookups.Members(ctx); err != nil {
+		return setup, fmt.Errorf("members: %w", err)
+	}
+	if setup.Statuses, err = s.lookups.BoardStatuses(ctx, t.Board.ID); err != nil {
+		return setup, fmt.Errorf("board statuses: %w", err)
+	}
+	if t.Company.ID != 0 {
+		if setup.Agreements, err = s.client.CompanyAgreements(ctx, t.Company.ID); err != nil {
+			return setup, fmt.Errorf("agreements: %w", err)
+		}
+	}
+	// The defaults are a convenience; without them the ticket's values apply.
+	d, err := s.client.TimeEntryDefaults(ctx, t.ID, s.me.ID, time.Now())
+	if err != nil {
+		d = model.TimeEntryDefaults{}
+	}
+	setup.Defaults = mergeTicketDefaults(d, t)
+	return setup, nil
+}
+
+// mergeTicketDefaults fills each reference PSA did not default from the
+// ticket.
+func mergeTicketDefaults(d model.TimeEntryDefaults, t model.Ticket) model.TimeEntryDefaults {
+	pick := func(def, ticket *model.Ref) *model.Ref {
+		if def != nil && def.ID > 0 {
+			return def
+		}
+		return ticket
+	}
+	d.WorkRole = pick(d.WorkRole, t.WorkRole)
+	d.WorkType = pick(d.WorkType, t.WorkType)
+	d.Agreement = pick(d.Agreement, t.Agreement)
+	d.Location = pick(d.Location, t.Location)
+	d.Department = pick(d.Department, t.Department)
+	return d
 }
 
 // OpenStatuses drops closed statuses.

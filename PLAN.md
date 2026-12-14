@@ -39,7 +39,7 @@ internal/paths/        the only place that resolves config/state/cache paths (ad
 internal/psa/          HTTP client: auth, codebase lookup, conditions builder, pagination,
                        typed errors, 429 backoff, redacted request logging
 internal/psa/model/    hand-written structs for only the fields in use
-internal/store/        cached lookups (boards, statuses, priorities, members) with expiry, persisted to the cache dir
+internal/store/        cached lookups (boards, statuses, priorities, members, work roles, work types, locations, departments) with expiry, persisted to the cache dir
 internal/tui/          root model and screen stack
   screens/             ticketlist, ticketdetail, ticketform, noteform, timeentry, settings
   components/          shared widgets
@@ -59,7 +59,7 @@ The team uses Linux, macOS, and Windows, so paths are resolved with `github.com/
 | Config | `psatui/config.yaml`, later `psatui/templates/*.yaml` | Site, company ID, public key, `clientId` (if from config) | No: user setup |
 | Secrets | OS keyring (service `psatui`) | Private key only; never written to disk | No |
 | State | `psatui/state/` | `psatui.log`, saved filters, last view/board, recent and watched tickets, running timer | Not ideal, but the app recovers |
-| Cache | `psatui/cache/` | Codebase (`companyinfo`) result, lookup lists (boards; statuses, types, subtypes, items per board; priorities; members), each with fetch time and expiry (default 24h) | Yes: re-fetched |
+| Cache | `psatui/cache/` | Codebase (`companyinfo`) result, lookup lists (boards; statuses, types, subtypes, items per board; priorities; members; work roles; work types; locations; departments), each with fetch time and expiry (default 24h) | Yes: re-fetched |
 
 Base dirs that `adrg/xdg` resolves:
 

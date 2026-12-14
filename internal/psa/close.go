@@ -9,46 +9,6 @@ import (
 	"time"
 )
 
-// psaTime formats t as PSA expects: UTC, second precision.
-func psaTime(t time.Time) string {
-	return t.UTC().Truncate(time.Second).Format("2006-01-02T15:04:05Z")
-}
-
-// ResolutionTimeEntry is a time entry on a service ticket that is added to the
-// ticket's resolution. It never emails anyone.
-type ResolutionTimeEntry struct {
-	TicketID int
-	MemberID int
-	Start    time.Time
-	End      time.Time
-	Notes    string
-}
-
-// AddResolutionTimeEntry creates e and returns the new time entry's ID.
-func (c *Client) AddResolutionTimeEntry(ctx context.Context, e ResolutionTimeEntry) (int, error) {
-	body := map[string]any{
-		"chargeToId":                 e.TicketID,
-		"chargeToType":               "ServiceTicket",
-		"member":                     map[string]int{"id": e.MemberID},
-		"timeStart":                  psaTime(e.Start),
-		"timeEnd":                    psaTime(e.End),
-		"notes":                      e.Notes,
-		"addToResolutionFlag":        true,
-		"addToDetailDescriptionFlag": false,
-		"addToInternalAnalysisFlag":  false,
-		"emailResourceFlag":          false,
-		"emailContactFlag":           false,
-		"emailCcFlag":                false,
-	}
-	var out struct {
-		ID int `json:"id"`
-	}
-	if err := c.do(ctx, http.MethodPost, "/time/entries", nil, body, &out); err != nil {
-		return 0, err
-	}
-	return out.ID, nil
-}
-
 // PatchOp is one JSON Patch operation.
 type PatchOp struct {
 	Op    string `json:"op"`
@@ -77,15 +37,24 @@ type CloseTicketRequest struct {
 	Notes       string
 }
 
-// PartialCloseError means the resolution time entry was added but the status
-// could not be changed.
-type PartialCloseError struct {
+// TimeEntryRequest adds a time entry and, when StatusID is non-zero, then
+// sets the ticket's status (after a conflict check on LastUpdated).
+type TimeEntryRequest struct {
+	Entry    TimeEntry
+	StatusID int
+	// LastUpdated is the ticket's _info.lastUpdated when it was loaded.
+	LastUpdated string
+}
+
+// StatusNotChangedError means the time entry was added but the status could
+// not be changed.
+type StatusNotChangedError struct {
 	TimeEntryID int
 	Err         error
 }
 
-func (e *PartialCloseError) Error() string {
+func (e *StatusNotChangedError) Error() string {
 	return fmt.Sprintf("time entry %d was added, but the status was not changed: %v", e.TimeEntryID, e.Err)
 }
 
-func (e *PartialCloseError) Unwrap() error { return e.Err }
+func (e *StatusNotChangedError) Unwrap() error { return e.Err }

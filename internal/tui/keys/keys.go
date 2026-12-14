@@ -33,6 +33,7 @@ type KeyMap struct {
 	NewFilter    key.Binding
 	EditFilter   key.Binding
 	CloseTicket  key.Binding
+	TimeEntry    key.Binding
 	Up           key.Binding
 	Down         key.Binding
 }
@@ -40,10 +41,10 @@ type KeyMap struct {
 // Default returns the app's key bindings.
 func Default() KeyMap {
 	return KeyMap{
-		Quit:         key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit")),
+		Quit:         key.NewBinding(key.WithKeys("Q"), key.WithHelp("Q", "quit")),
 		ForceQuit:    key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
 		Help:         key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
-		Back:         key.NewBinding(key.WithKeys("esc", "backspace"), key.WithHelp("esc", "back")),
+		Back:         key.NewBinding(key.WithKeys("esc", "backspace", "q"), key.WithHelp("esc/q", "back")),
 		Select:       key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
 		Refresh:      key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")),
 		Mine:         key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "my tickets")),
@@ -67,6 +68,7 @@ func Default() KeyMap {
 		NewFilter:    key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "filter editor")),
 		EditFilter:   key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit filter")),
 		CloseTicket:  key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "close ticket")),
+		TimeEntry:    key.NewBinding(key.WithKeys("T"), key.WithHelp("T", "time entry")),
 		Up:           key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
 		Down:         key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
 	}
@@ -107,10 +109,10 @@ func (k KeyMap) ListHelp(boardView bool) Help {
 // DetailHelp is the ticket detail's help.
 func (k KeyMap) DetailHelp() Help {
 	return Help{
-		Short: []key.Binding{k.Back, k.CloseTicket, k.SortNotes, k.Refresh, k.Open, k.Copy, k.Help, k.Quit},
+		Short: []key.Binding{k.Back, k.CloseTicket, k.TimeEntry, k.SortNotes, k.Refresh, k.Open, k.Copy, k.Help, k.Quit},
 		Full: [][]key.Binding{
 			{k.Up, k.Down, k.Back},
-			{k.CloseTicket, k.SortNotes, k.Refresh, k.Open, k.Copy},
+			{k.CloseTicket, k.TimeEntry, k.SortNotes, k.Refresh, k.Open, k.Copy},
 			{k.Help, k.Quit},
 		},
 	}

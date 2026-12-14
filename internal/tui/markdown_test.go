@@ -73,6 +73,32 @@ func TestMarkdownRender(t *testing.T) {
 	}
 }
 
+func TestMarkdownKeepsLineBreaks(t *testing.T) {
+	// A Markdown note (it has a heading) whose paragraph lines are separate
+	// work-log entries, as PSA shows them.
+	note := "### Entra OIDC\n- Provisioned the app registration\n\n" +
+		"!!! There are two different MCP deployments in Railway.\n" +
+		"-> Reached out to Dustin to clarify the one he wanted to use.\n" +
+		"<- He clarified that it's the \"ConnectWise MCP\""
+	var md markdownRenderer
+	out := ansi.Strip(md.render(note, 100, true))
+	for _, want := range []string{
+		"!!! There are two different MCP deployments in Railway.",
+		"-> Reached out to Dustin to clarify the one he wanted to use.",
+		`<- He clarified that it's the "ConnectWise MCP"`,
+	} {
+		found := false
+		for _, line := range strings.Split(out, "\n") {
+			if strings.TrimSpace(line) == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%q is not on its own line:\n%s", want, out)
+		}
+	}
+}
+
 func TestDetailRendersMarkdownNotes(t *testing.T) {
 	h := newHarness(t, false)
 	h.svc.notes = []model.Note{
@@ -95,6 +121,21 @@ func TestDetailRendersMarkdownNotes(t *testing.T) {
 	for i, line := range strings.Split(v, "\n") {
 		if w := ansi.StringWidth(line); w > 120 {
 			t.Errorf("line %d is %d wide (window 120): %q", i, w, line)
+		}
+	}
+}
+
+func TestDetailScrollsThreeLines(t *testing.T) {
+	h := newHarness(t, false)
+	h.svc.notes = []model.Note{{Text: strings.Repeat("line\n", 200), TimeStart: "2026-12-02T10:00:00Z"}}
+	h.key("enter")
+	for _, step := range []struct {
+		key  string
+		want int
+	}{{"down", 3}, {"j", 6}, {"up", 3}, {"k", 0}, {"k", 0}} {
+		h.key(step.key)
+		if got := h.m.detail.vp.YOffset(); got != step.want {
+			t.Errorf("after %s: offset = %d, want %d", step.key, got, step.want)
 		}
 	}
 }

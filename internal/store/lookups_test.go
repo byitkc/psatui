@@ -49,6 +49,26 @@ func (f *fakeClient) Members(context.Context) ([]model.Member, error) {
 	return []model.Member{{ID: 1, Identifier: "byoung"}}, nil
 }
 
+func (f *fakeClient) WorkRoles(context.Context) ([]model.Named, error) {
+	f.hit("work-roles")
+	return []model.Named{{ID: 3, Name: "Engineer"}}, nil
+}
+
+func (f *fakeClient) WorkTypes(context.Context) ([]model.Named, error) {
+	f.hit("work-types")
+	return []model.Named{{ID: 5, Name: "Remote"}}, nil
+}
+
+func (f *fakeClient) Locations(context.Context) ([]model.Named, error) {
+	f.hit("locations")
+	return []model.Named{{ID: 1, Name: "Main"}}, nil
+}
+
+func (f *fakeClient) Departments(context.Context) ([]model.Named, error) {
+	f.hit("departments")
+	return []model.Named{{ID: 2, Name: "IT"}}, nil
+}
+
 func TestLookupsCachePerBoard(t *testing.T) {
 	useTempCache(t)
 	ctx := context.Background()

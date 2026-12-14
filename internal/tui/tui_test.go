@@ -32,6 +32,8 @@ type fakeService struct {
 	cacheClears int
 	closeReqs   []psa.CloseTicketRequest
 	closeErr    error
+	timeReqs    []psa.TimeEntryRequest
+	timeErr     error
 }
 
 func (f *fakeService) record(call string) {
@@ -97,6 +99,33 @@ func (f *fakeService) CloseTicket(_ context.Context, r psa.CloseTicketRequest) e
 	f.closeReqs = append(f.closeReqs, r)
 	f.mu.Unlock()
 	return f.closeErr
+}
+
+func (f *fakeService) TimeEntrySetup(ctx context.Context, t model.Ticket) (psa.TimeEntrySetup, error) {
+	f.record("time-setup:" + itoa(t.ID))
+	members, _ := f.Members(ctx)
+	return psa.TimeEntrySetup{
+		WorkRoles:   []model.Named{{ID: 3, Name: "Support Engineer - Tier 3"}},
+		WorkTypes:   []model.Named{{ID: 5, Name: "MS-Remote"}},
+		Locations:   []model.Named{{ID: 1, Name: "TGS Central"}},
+		Departments: []model.Named{{ID: 2, Name: "Internal IT Support"}},
+		Members:     members,
+		Statuses:    []model.BoardStatus{{ID: 10, Name: "Assigned"}, {ID: 91, Name: "Completed", ClosedStatus: true}},
+		Defaults: model.TimeEntryDefaults{
+			WorkRole:       &model.Ref{ID: 3, Name: "Support Engineer - Tier 3"},
+			WorkType:       &model.Ref{ID: 5, Name: "MS-Remote"},
+			Location:       &model.Ref{ID: 1, Name: "TGS Central"},
+			Department:     &model.Ref{ID: 2, Name: "Internal IT Support"},
+			BillableOption: "DoNotBill",
+		},
+	}, nil
+}
+
+func (f *fakeService) AddTimeEntry(_ context.Context, r psa.TimeEntryRequest) error {
+	f.mu.Lock()
+	f.timeReqs = append(f.timeReqs, r)
+	f.mu.Unlock()
+	return f.timeErr
 }
 
 func (f *fakeService) SearchTickets(_ context.Context, q string) ([]model.Ticket, error) {
@@ -216,6 +245,7 @@ func newHarnessWithPrefs(t *testing.T, needsSetup bool, prefs state.Prefs) *harn
 			h.opened = append(h.opened, u)
 			return nil
 		},
+		Now: func() time.Time { return time.Date(2026, 12, 14, 9, 0, 0, 0, time.Local) },
 	}
 	h.m = New(d)
 	h.send(tea.WindowSizeMsg{Width: 120, Height: 30})
@@ -270,6 +300,16 @@ func (h *harness) key(s string) {
 		k = tea.KeyPressMsg{Code: tea.KeyEscape}
 	case "backspace":
 		k = tea.KeyPressMsg{Code: tea.KeyBackspace}
+	case "tab":
+		k = tea.KeyPressMsg{Code: tea.KeyTab}
+	case "f1":
+		k = tea.KeyPressMsg{Code: tea.KeyF1}
+	case "space":
+		k = tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
+	case "left":
+		k = tea.KeyPressMsg{Code: tea.KeyLeft}
+	case "right":
+		k = tea.KeyPressMsg{Code: tea.KeyRight}
 	default:
 		r := []rune(s)[0]
 		k = tea.KeyPressMsg{Code: r, Text: s}
@@ -1006,7 +1046,7 @@ func TestCloseTicketFailures(t *testing.T) {
 	})
 	t.Run("partial close drops the draft", func(t *testing.T) {
 		h := openCloseForm(t)
-		h.svc.closeErr = &psa.PartialCloseError{TimeEntryID: 555, Err: errors.New("status not allowed")}
+		h.svc.closeErr = &psa.StatusNotChangedError{TimeEntryID: 555, Err: errors.New("status not allowed")}
 		h.fillClose(0, "15m", "Partial")
 		h.key("y")
 		h.requireView("time entry 555 was added, but the status was not changed")
@@ -1469,9 +1509,18 @@ func TestHelpToggleAndQuit(t *testing.T) {
 	h := newHarness(t, false)
 	h.key("?")
 	h.requireView("save filter", "clear cache", "open in browser")
+	h.key("enter")
 	h.key("q")
+	if h.quit || h.m.screen != scrList {
+		t.Errorf("q in detail: quit = %v, screen = %v; want back to the list", h.quit, h.m.screen)
+	}
+	h.key("q")
+	if h.quit {
+		t.Error("lowercase q quit")
+	}
+	h.key("Q")
 	if !h.quit {
-		t.Error("q did not quit")
+		t.Error("Q did not quit")
 	}
 }
 
