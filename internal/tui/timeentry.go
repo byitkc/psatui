@@ -12,6 +12,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/byitkc/psatui/internal/psa"
 	"github.com/byitkc/psatui/internal/psa/model"
@@ -163,7 +164,8 @@ type timeValues struct {
 }
 
 // timeEntryModel is the time entry flow: the web Time Entry screen's fields
-// on four two-column pages, a confirmation, then submit.
+// on pages (two columns, except the full-width notes), a confirmation, then
+// submit.
 type timeEntryModel struct {
 	ticket     model.Ticket
 	values     *timeValues
@@ -175,6 +177,53 @@ type timeEntryModel struct {
 	err        error
 	// warn is a problem found after the details pages were completed.
 	warn string
+	// showInternal shows the Internal Time Note page (F1).
+	showInternal bool
+}
+
+// pagedLayout shows one page of groups at a time, side by side. Unlike
+// huh.LayoutColumns, each page has its own number of columns.
+type pagedLayout struct {
+	pages [][]*huh.Group
+	// pageOf and groupOf locate a group's page and a field's group.
+	pageOf  map[*huh.Group]int
+	groupOf map[huh.Field]*huh.Group
+}
+
+// newPagedLayout lays groups out in pages of the given sizes, in order.
+func newPagedLayout(groups []*huh.Group, fields map[*huh.Group][]huh.Field, sizes ...int) *pagedLayout {
+	l := &pagedLayout{pageOf: map[*huh.Group]int{}, groupOf: map[huh.Field]*huh.Group{}}
+	for _, n := range sizes {
+		page := groups[:n]
+		groups = groups[n:]
+		for _, g := range page {
+			l.pageOf[g] = len(l.pages)
+			for _, f := range fields[g] {
+				l.groupOf[f] = g
+			}
+		}
+		l.pages = append(l.pages, page)
+	}
+	return l
+}
+
+// View implements huh.Layout.
+func (l *pagedLayout) View(f *huh.Form) string {
+	g := l.groupOf[f.GetFocusedField()]
+	if g == nil {
+		g = l.pages[0][0]
+	}
+	page := l.pages[l.pageOf[g]]
+	cols := make([]string, len(page))
+	for i, pg := range page {
+		cols[i] = pg.Content()
+	}
+	return g.Header() + "\n" + lipgloss.JoinHorizontal(lipgloss.Top, cols...) + "\n" + g.Footer()
+}
+
+// GroupWidth implements huh.Layout: a page's groups share the width.
+func (l *pagedLayout) GroupWidth(_ *huh.Form, g *huh.Group, w int) int {
+	return w / max(len(l.pages[l.pageOf[g]]), 1)
 }
 
 type timeSetupMsg struct {
@@ -266,7 +315,7 @@ func (m *Model) receiveTimeSetup(msg timeSetupMsg) tea.Cmd {
 }
 
 func (m *Model) setTimeForm(form *huh.Form) tea.Cmd {
-	m.timeEntry.form = form.WithTheme(m.editorTheme()).WithWidth(min(m.width, 100)).WithShowHelp(true)
+	m.timeEntry.form = form.WithTheme(m.editorTheme()).WithWidth(m.width).WithShowHelp(true)
 	m.timeEntry.loading = false
 	return tea.Batch(m.timeEntry.form.Init(), m.fitTimeForm())
 }
@@ -282,6 +331,7 @@ func (m *Model) fitTimeForm() tea.Cmd {
 	if te.warn != "" {
 		h--
 	}
+	te.form = te.form.WithWidth(m.width)
 	f, cmd := te.form.Update(tea.WindowSizeMsg{Width: m.width, Height: max(h, 5)})
 	if form, ok := f.(*huh.Form); ok {
 		te.form = form
@@ -464,13 +514,20 @@ func (m *Model) timeDetailsForm() tea.Cmd {
 		return !slices.ContainsFunc(emailOpts, func(o huh.Option[string]) bool { return o.Value == s })
 	})
 
-	page := func(title, desc string, fields ...huh.Field) *huh.Group {
-		return huh.NewGroup(fields...).Title(title).Description(desc)
+	fields := map[*huh.Group][]huh.Field{}
+	page := func(title, desc string, fs ...huh.Field) *huh.Group {
+		g := huh.NewGroup(fs...).Title(title).Description(desc)
+		fields[g] = fs
+		return g
 	}
 	const overview, details, notes, email = "Overview", "Time Details", "Notes", "Send Notes as Email"
 	const emailDesc = "Nothing is emailed unless you select it here."
+	te.showInternal = te.showInternal || v.internalNotes != ""
+	internal := page("Internal Time Note", "Not shown to the customer. F1 hides it.",
+		huh.NewText().Key("internalNotes").Title("Internal Time Note:").Lines(16).Value(&v.internalNotes)).
+		WithHideFunc(func() bool { return !te.showInternal })
 
-	form := huh.NewForm(
+	groups := []*huh.Group{
 		// Page 1: Overview.
 		page(overview, "",
 			huh.NewInput().Title("Date:").Inline(true).Value(&v.date).
@@ -527,10 +584,10 @@ func (m *Model) timeDetailsForm() tea.Cmd {
 				Validate(requiredID("work type")).Value(&v.workTypeID),
 			huh.NewSelect[string]().Title("Billable:").Inline(true).Options(billableOptions...).Value(&v.billable),
 		),
-		// Page 3: Notes.
-		page(notes, "", huh.NewText().Title("Notes:").Lines(8).Value(&v.notes)),
-		page(notes, "", huh.NewText().Title("Internal Time Note:").Lines(8).Value(&v.internalNotes)),
-		// Page 4: Send Notes as Email.
+		// Page 3: Notes, full width; F1 adds the Internal Time Note page.
+		page(notes, "F1 adds an internal time note.", huh.NewText().Key("notes").Title("Notes:").Lines(16).Value(&v.notes)),
+		internal,
+		// Page 5: Send Notes as Email.
 		page(email, emailDesc, huh.NewMultiSelect[string]().Title("Email notes to:").Options(emailOpts...).
 			Height(len(emailOpts)+1).Value(&v.emailTo)),
 		page(email, emailDesc, huh.NewInput().Title("Cc:").Inline(true).Value(&v.cc).
@@ -540,8 +597,24 @@ func (m *Model) timeDetailsForm() tea.Cmd {
 				}
 				return validCc(s)
 			})),
-	).WithLayout(huh.LayoutColumns(2)).WithKeyMap(timeFormKeyMap())
-	return m.setTimeForm(form)
+	}
+	layout := newPagedLayout(groups, fields, 2, 2, 1, 1, 2)
+	return m.setTimeForm(huh.NewForm(groups...).WithLayout(layout).WithKeyMap(timeFormKeyMap()))
+}
+
+// toggleInternalNote shows or hides the Internal Time Note page and moves
+// there from Notes (or back, when hiding it).
+func (m *Model) toggleInternalNote() tea.Cmd {
+	te := &m.timeEntry
+	te.showInternal = !te.showInternal
+	focused := te.form.GetFocusedField()
+	switch {
+	case te.showInternal && focused != nil && focused.GetKey() == "notes":
+		return te.form.NextGroup()
+	case !te.showInternal && focused != nil && focused.GetKey() == "internalNotes":
+		return te.form.PrevGroup()
+	}
+	return nil
 }
 
 // noteTargetsLabel lists where the notes go, in form order.
@@ -696,6 +769,9 @@ func (m *Model) updateTimeEntry(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if te.form == nil {
 		return m, nil // loading, submitting, or failed
+	}
+	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "f1" && te.step == 1 {
+		return m, m.toggleInternalNote()
 	}
 	f, cmd := te.form.Update(msg)
 	if form, ok := f.(*huh.Form); ok {

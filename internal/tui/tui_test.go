@@ -302,6 +302,8 @@ func (h *harness) key(s string) {
 		k = tea.KeyPressMsg{Code: tea.KeyBackspace}
 	case "tab":
 		k = tea.KeyPressMsg{Code: tea.KeyTab}
+	case "f1":
+		k = tea.KeyPressMsg{Code: tea.KeyF1}
 	case "space":
 		k = tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
 	case "left":

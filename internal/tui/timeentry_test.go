@@ -57,7 +57,7 @@ func (h *harness) fillTime(status int, end, notes, cc string) {
 	h.typeText(end)
 	h.tabs(4) // End Time, Deduct, Work Type, Billable
 	h.typeText(notes)
-	h.tabs(2) // Notes, Internal Time Note
+	h.key("tab") // Notes (Internal Time Note is hidden)
 	if cc != "" {
 		h.key("x")
 	}
@@ -78,9 +78,12 @@ func TestTimeEntry(t *testing.T) {
 	h.key("tab")
 	h.requireView("Actual Hrs:", "1.25")
 	h.tabs(3)
-	h.requireView("Notes:", "Internal Time Note:")
+	h.requireView("Notes:", "F1 adds an internal time note.")
+	if strings.Contains(h.view(), "Internal Time Note:") {
+		t.Errorf("internal time note shown without F1:\n%s", h.view())
+	}
 	h.typeText("Replaced the toner.")
-	h.tabs(2)
+	h.key("tab")
 	h.requireView("Send Notes as Email", "Email notes to:", "Cc")
 	h.tabs(2)
 	h.requireView("Save time entry on #1001?", "Member: Jane Doe", "1.25 hrs", "Do Not Bill",
@@ -154,6 +157,44 @@ func TestTimeEntryEnterInNotesIsNewLine(t *testing.T) {
 	h.typeText("second")
 	if got := h.m.timeEntry.values.notes; got != "first\nsecond" {
 		t.Errorf("notes = %q, want a new line from enter", got)
+	}
+}
+
+func TestTimeEntryInternalNoteOnF1(t *testing.T) {
+	h := openTimeForm(t)
+	h.tabs(10)
+	h.typeText("10:15 AM")
+	h.tabs(4) // to Notes
+	// Notes is full width: in a 120-column window a line holds more than the
+	// ~11 words that would fit in half of it.
+	h.typeText(strings.Repeat("word ", 30))
+	wide := false
+	for _, line := range strings.Split(h.view(), "\n") {
+		wide = wide || strings.Count(line, "word") > 15
+	}
+	if !wide {
+		t.Errorf("notes do not use the full width:\n%s", h.view())
+	}
+	h.m.timeEntry.values.notes = "" // start over through the field
+	for range 30 * 5 {
+		h.key("backspace")
+	}
+	h.typeText("Customer notes")
+	h.key("f1")
+	h.requireView("Internal Time Note:", "Not shown to the customer")
+	h.typeText("Internal only")
+	h.key("f1") // hides it again and returns to Notes
+	h.requireView("Notes:", "Customer notes")
+	h.key("f1")
+	h.key("tab") // Internal Time Note to the email page
+	h.requireView("Send Notes as Email")
+	h.tabs(2)
+	h.key("y")
+	if len(h.svc.timeReqs) != 1 {
+		t.Fatalf("time entry requests = %d\n%s", len(h.svc.timeReqs), h.view())
+	}
+	if e := h.svc.timeReqs[0].Entry; e.Notes != "Customer notes" || e.InternalNotes != "Internal only" {
+		t.Errorf("notes = %q, internal = %q", e.Notes, e.InternalNotes)
 	}
 }
 
