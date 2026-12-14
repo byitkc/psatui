@@ -40,15 +40,20 @@ func parseEntryDate(s string) (time.Time, error) {
 	return time.Time{}, errors.New("enter a date like 12/14/2026")
 }
 
-// parseClock reads a time of day like "9:30 AM", "9am", or "14:30".
+// parseClock reads a time of day like "9:30 AM", "9am", or "14:30". The colon
+// is optional: "930am", "930", and "1430" work, and a bare "14" is 2:00 PM.
 func parseClock(s string) (hour, minute int, err error) {
 	s = strings.ToUpper(strings.ReplaceAll(s, " ", ""))
-	for _, layout := range []string{"3:04PM", "3PM", "15:04"} {
+	digits := strings.TrimRight(s, "APM")
+	if n := len(digits); !strings.Contains(s, ":") && (n == 3 || n == 4) {
+		s = digits[:n-2] + ":" + s[n-2:] // the last two digits are minutes
+	}
+	for _, layout := range []string{"3:04PM", "3PM", "15:04", "15"} {
 		if t, err := time.Parse(layout, s); err == nil {
 			return t.Hour(), t.Minute(), nil
 		}
 	}
-	return 0, 0, errors.New("enter a time like 9:30 AM or 14:30")
+	return 0, 0, errors.New("enter a time like 9:30 AM, 930am, or 1430")
 }
 
 // entrySpan is the start and end of an entry on date; with overnight the end
