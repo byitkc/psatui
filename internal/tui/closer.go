@@ -210,7 +210,7 @@ func (m *Model) receiveCloseDone(msg closeDoneMsg) tea.Cmd {
 	values := m.closer.values
 	m.closer = closeModel{}
 	m.screen = scrDetail
-	var partial *psa.PartialCloseError
+	var partial *psa.StatusNotChangedError
 	switch {
 	case msg.err == nil:
 		delete(m.closeDrafts, msg.ticketID)

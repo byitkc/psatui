@@ -36,6 +36,8 @@ type Service interface {
 	Members(ctx context.Context) ([]model.Member, error)
 	ClosedBoardStatuses(ctx context.Context, boardID int) ([]model.BoardStatus, error)
 	CloseTicket(ctx context.Context, r psa.CloseTicketRequest) error
+	TimeEntrySetup(ctx context.Context, t model.Ticket) (psa.TimeEntrySetup, error)
+	AddTimeEntry(ctx context.Context, r psa.TimeEntryRequest) error
 	Ticket(ctx context.Context, id int) (model.Ticket, error)
 	TicketNotes(ctx context.Context, id int) ([]model.Note, error)
 	Boards(ctx context.Context) ([]model.Named, error)
@@ -77,6 +79,8 @@ type Deps struct {
 	// OpenBoard, when set, is the board name to open once connected
 	// (psatui -b NAME); it is matched fuzzily.
 	OpenBoard string
+	// Now defaults to time.Now; tests fix it.
+	Now func() time.Time
 }
 
 type screen int
@@ -90,6 +94,7 @@ const (
 	scrPrompt
 	scrEditor
 	scrClose
+	scrTime
 )
 
 // Model is the root Bubble Tea model.
@@ -116,7 +121,10 @@ type Model struct {
 	closer closeModel
 	// closeDrafts keeps unsent close-form values per ticket ID.
 	closeDrafts map[int]*closeValues
-	filters     []state.Filter
+	timeEntry   timeEntryModel
+	// timeDrafts keeps unsent time entry values per ticket ID.
+	timeDrafts map[int]*timeValues
+	filters    []state.Filter
 	// prefs mirrors the saved preferences; savePrefs writes it.
 	prefs state.Prefs
 
@@ -127,6 +135,9 @@ type Model struct {
 // New returns the root model. It starts on setup when d.NeedsSetup, otherwise
 // it connects with d.Config and d.PrivateKey.
 func New(d Deps) *Model {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
 	m := &Model{
 		d:           d,
 		width:       80,
@@ -136,6 +147,7 @@ func New(d Deps) *Model {
 		list:        newListModel(state.View{Kind: state.ViewMine}),
 		detail:      newDetailModel(),
 		closeDrafts: map[int]*closeValues{},
+		timeDrafts:  map[int]*timeValues{},
 	}
 	m.prefs = d.Prefs
 	m.prefs.BoardStatuses = maps.Clone(d.Prefs.BoardStatuses)
@@ -276,6 +288,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.setup != nil {
 			return m, m.setup.update(msg)
 		}
+		if m.screen == scrTime {
+			return m, m.fitTimeForm()
+		}
 		return m, nil
 
 	case tea.BackgroundColorMsg:
@@ -345,6 +360,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case closeDoneMsg:
 		return m, m.receiveCloseDone(msg)
 
+	case timeSetupMsg:
+		return m, m.receiveTimeSetup(msg)
+
+	case timeDoneMsg:
+		return m, m.receiveTimeDone(msg)
+
 	case editorDataMsg:
 		return m, m.receiveEditorData(msg)
 
@@ -364,7 +385,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key.Matches(msg, m.keys.ForceQuit) {
 			return m, tea.Quit
 		}
-		if m.screen != scrSetup && m.screen != scrPrompt && m.screen != scrEditor && m.screen != scrClose {
+		if m.screen != scrSetup && m.screen != scrPrompt && m.screen != scrEditor && m.screen != scrClose && m.screen != scrTime {
 			m.flash = ""
 			if key.Matches(msg, m.keys.Help) {
 				m.showHelp = !m.showHelp
@@ -389,6 +410,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateEditor(msg)
 	case scrClose:
 		return m.updateClose(msg)
+	case scrTime:
+		return m.updateTimeEntry(msg)
 	}
 	return m, nil
 }
@@ -459,6 +482,8 @@ func (m *Model) header() string {
 		sub = "filter editor"
 	case scrClose:
 		sub = "Close ticket #" + itoa(m.closer.ticket.ID)
+	case scrTime:
+		sub = "Time entry #" + itoa(m.timeEntry.ticket.ID)
 	case scrDetail:
 		sub = "Ticket #" + itoa(m.detail.id)
 	default:
@@ -493,10 +518,12 @@ func (m *Model) View() tea.View {
 		body = m.editor.view(m.styles)
 	case scrClose:
 		body = m.closer.view(m.styles)
+	case scrTime:
+		body = m.timeEntry.view(m.styles)
 	}
 
 	var content string
-	if m.screen == scrSetup || m.screen == scrEditor || m.screen == scrClose {
+	if m.screen == scrSetup || m.screen == scrEditor || m.screen == scrClose || m.screen == scrTime {
 		// huh renders its own help.
 		content = m.header() + "\n\n" + body
 	} else {

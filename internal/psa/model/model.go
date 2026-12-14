@@ -94,6 +94,29 @@ type Ticket struct {
 	Resources  string `json:"resources"`
 	ClosedFlag bool   `json:"closedFlag"`
 	Info       Info   `json:"_info"`
+
+	// Detail-only fields (single ticket GET).
+	Agreement           *Ref   `json:"agreement"`
+	WorkRole            *Ref   `json:"workRole"`
+	WorkType            *Ref   `json:"workType"`
+	Location            *Ref   `json:"location"`
+	Department          *Ref   `json:"department"`
+	Contact             *Ref   `json:"contact"`
+	ContactEmailAddress string `json:"contactEmailAddress"`
+}
+
+// TimeEntryDefaults is PSA's suggested values for a new time entry.
+type TimeEntryDefaults struct {
+	WorkRole                   *Ref   `json:"workRole"`
+	WorkType                   *Ref   `json:"workType"`
+	Agreement                  *Ref   `json:"agreement"`
+	Location                   *Ref   `json:"location"`
+	Department                 *Ref   `json:"department"`
+	BillableOption             string `json:"billableOption"`
+	AddToDetailDescriptionFlag bool   `json:"addToDetailDescriptionFlag"`
+	AddToInternalAnalysisFlag  bool   `json:"addToInternalAnalysisFlag"`
+	AddToResolutionFlag        bool   `json:"addToResolutionFlag"`
+	EmailCc                    string `json:"emailCc"`
 }
 
 // Note is an entry from a ticket's allNotes: a note or a time entry.

@@ -303,6 +303,8 @@ func (m *Model) updateDetail(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.loadDetail()
 		case key.Matches(k, m.keys.CloseTicket):
 			return m, m.openClose()
+		case key.Matches(k, m.keys.TimeEntry):
+			return m, m.openTimeEntry()
 		case key.Matches(k, m.keys.SortNotes):
 			m.detail.newestFirst = !m.detail.newestFirst
 			m.detail.render(m.styles, m.width)

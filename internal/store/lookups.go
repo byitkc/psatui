@@ -16,6 +16,10 @@ type LookupClient interface {
 	BoardItems(ctx context.Context, boardID int) ([]model.Named, error)
 	Priorities(ctx context.Context) ([]model.Priority, error)
 	Members(ctx context.Context) ([]model.Member, error)
+	WorkRoles(ctx context.Context) ([]model.Named, error)
+	WorkTypes(ctx context.Context) ([]model.Named, error)
+	Locations(ctx context.Context) ([]model.Named, error)
+	Departments(ctx context.Context) ([]model.Named, error)
 }
 
 // Lookups serves cached PSA setup data to screens.
@@ -74,4 +78,24 @@ func (l *Lookups) Priorities(ctx context.Context) ([]model.Priority, error) {
 // Members returns active members.
 func (l *Lookups) Members(ctx context.Context) ([]model.Member, error) {
 	return Get(ctx, l.store, "members", l.client.Members)
+}
+
+// WorkRoles returns active work roles.
+func (l *Lookups) WorkRoles(ctx context.Context) ([]model.Named, error) {
+	return Get(ctx, l.store, "work-roles", l.client.WorkRoles)
+}
+
+// WorkTypes returns active work types.
+func (l *Lookups) WorkTypes(ctx context.Context) ([]model.Named, error) {
+	return Get(ctx, l.store, "work-types", l.client.WorkTypes)
+}
+
+// Locations returns locations.
+func (l *Lookups) Locations(ctx context.Context) ([]model.Named, error) {
+	return Get(ctx, l.store, "locations", l.client.Locations)
+}
+
+// Departments returns departments.
+func (l *Lookups) Departments(ctx context.Context) ([]model.Named, error) {
+	return Get(ctx, l.store, "departments", l.client.Departments)
 }

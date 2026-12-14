@@ -77,6 +77,44 @@ func (c *Client) Priorities(ctx context.Context) ([]model.Priority, error) {
 	})
 }
 
+// WorkRoles returns active work roles, by name.
+func (c *Client) WorkRoles(ctx context.Context) ([]model.Named, error) {
+	return c.activeNamed(ctx, "/time/workRoles")
+}
+
+// WorkTypes returns active work types, by name.
+func (c *Client) WorkTypes(ctx context.Context) ([]model.Named, error) {
+	return c.activeNamed(ctx, "/time/workTypes")
+}
+
+func (c *Client) activeNamed(ctx context.Context, path string) ([]model.Named, error) {
+	return List[model.Named](ctx, c, path, Query{
+		Conditions: Eq("inactiveFlag", false),
+		OrderBy:    "name",
+		Fields:     namedFields,
+	})
+}
+
+// Locations returns all locations, by name.
+func (c *Client) Locations(ctx context.Context) ([]model.Named, error) {
+	return List[model.Named](ctx, c, "/system/locations", Query{OrderBy: "name", Fields: namedFields})
+}
+
+// Departments returns all departments, by name.
+func (c *Client) Departments(ctx context.Context) ([]model.Named, error) {
+	return List[model.Named](ctx, c, "/system/departments", Query{OrderBy: "name", Fields: namedFields})
+}
+
+// CompanyAgreements returns a company's active agreements, by name. They are
+// customer data, so they are never cached.
+func (c *Client) CompanyAgreements(ctx context.Context, companyID int) ([]model.Named, error) {
+	return List[model.Named](ctx, c, "/finance/agreements", Query{
+		Conditions: And(Eq("company/id", companyID), Eq("agreementStatus", "Active")),
+		OrderBy:    "name",
+		Fields:     namedFields,
+	})
+}
+
 // Members returns active members, by identifier.
 func (c *Client) Members(ctx context.Context) ([]model.Member, error) {
 	return List[model.Member](ctx, c, "/system/members", Query{

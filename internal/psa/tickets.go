@@ -2,6 +2,7 @@ package psa
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +15,10 @@ var ticketFields = []string{
 	"id", "summary", "board", "status", "company", "contactName", "priority",
 	"owner", "type", "subType", "item", "resources", "closedFlag", "_info",
 }
+
+// ticketDetailFields add what the detail view and time entry form need.
+var ticketDetailFields = append(slices.Clone(ticketFields),
+	"agreement", "workRole", "workType", "location", "department", "contact", "contactEmailAddress")
 
 var noteFields = []string{
 	"id", "noteType", "text", "detailDescriptionFlag", "internalAnalysisFlag",
@@ -33,7 +38,7 @@ func (c *Client) Tickets(ctx context.Context, cond Condition, limit int) ([]mode
 
 // Ticket returns one service ticket.
 func (c *Client) Ticket(ctx context.Context, id int) (model.Ticket, error) {
-	return Get[model.Ticket](ctx, c, "/service/tickets/"+strconv.Itoa(id), ticketFields...)
+	return Get[model.Ticket](ctx, c, "/service/tickets/"+strconv.Itoa(id), ticketDetailFields...)
 }
 
 // TicketNotes returns a ticket's notes and time entries, oldest first.
